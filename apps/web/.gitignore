@@ -1,0 +1,6 @@
+.vercel
+.env*
+.next
+.next-*
+playwright-report
+test-results

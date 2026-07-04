@@ -1,0 +1,25 @@
+key: activation.capture_published_24h
+version: 1
+name: First capture published within 24 hours
+description: Percentage of eligible new workspaces that publish their first capture within 24 hours.
+owner: product-growth
+unit_of_analysis: workspace
+eligible_population: A workspace_created event with no capture_published event before eligibility.
+numerator: Eligible workspaces with a capture_published event within 24 hours.
+denominator: Eligible workspaces.
+attribution_window: 24h
+exclusions:
+  - internal_test_workspace
+  - deleted_workspace
+dimensions:
+  - experiment_id
+  - variant_id
+source_events:
+  - workspace_created
+  - capture_published
+freshness_expectation: 15m
+known_limitations:
+  - Historical workspaces without workspace_created events are not eligible.
+guardrails:
+  - capture_publish_error_rate
+  - onboarding_abandonment_rate

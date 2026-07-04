@@ -1,0 +1,113 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web
+    env:
+      APP_RUNTIME: demo
+      NEXT_PUBLIC_APP_RUNTIME: demo
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+      - name: Set up Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 24.18.0
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Install web dependencies
+        run: npm ci
+      - name: Run web checks
+        run: npm run check
+      - name: Install Chromium for product tests
+        run: npx playwright install --with-deps chromium
+      - name: Run credential-free demo journeys
+        run: npm run test:e2e
+        env:
+          E2E_RUNTIME: demo
+
+  api:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18.4
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: app_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d app_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      redis:
+        image: redis:8.4.4
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      cassandra:
+        image: cassandra:4.1.11
+        env:
+          CASSANDRA_CLUSTER_NAME: ci
+          MAX_HEAP_SIZE: 512M
+          HEAP_NEWSIZE: 128M
+        ports:
+          - 9042:9042
+        options: >-
+          --health-cmd "cqlsh localhost 9042 -e 'DESCRIBE KEYSPACES'"
+          --health-interval 10s
+          --health-timeout 10s
+          --health-retries 60
+    defaults:
+      run:
+        working-directory: apps/api
+    env:
+      RAILS_ENV: test
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/app_test
+      REDIS_URL: redis://127.0.0.1:6379/1
+      SECRET_KEY_BASE: ci-only-secret-key-base
+      CASSANDRA_HOST: 127.0.0.1
+      CASSANDRA_PORT: 9042
+      CASSANDRA_KEYSPACE: app
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@d45b1a4e94b71acab930e56e79c6aa188764e7f9 # master 2026-07-03
+        with:
+          ruby-version: 4.0.5
+          bundler-cache: true
+          working-directory: apps/api
+      - name: Prepare test database
+        run: bundle exec rails db:prepare
+      - name: Prepare Cassandra event schema
+        run: docker exec -i ${{ job.services.cassandra.id }} cqlsh < ../../docker/cassandra/init.cql
+      - name: Run request and service specs
+        run: bundle exec rspec
+      - name: Run RuboCop
+        run: bundle exec rubocop --fail-level E --display-only-fail-level-offenses
+      - name: Run Brakeman
+        run: bundle exec brakeman --no-pager --no-exit-on-warn
+      - name: Audit Ruby dependencies
+        run: bundle exec bundle-audit check --update

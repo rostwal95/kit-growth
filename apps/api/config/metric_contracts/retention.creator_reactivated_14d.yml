@@ -1,0 +1,25 @@
+key: retention.creator_reactivated_14d
+version: 1
+name: At-risk creator reactivated within 14 days
+description: Percentage of exposed at-risk workspaces that resume a meaningful creator action within 14 days.
+owner: product-growth
+unit_of_analysis: workspace
+eligible_population: A creator_became_at_risk event for a workspace with no more recent creator_reactivated event.
+numerator: Eligible exposed workspaces with a creator_reactivated event within 14 days.
+denominator: Eligible workspaces exposed to the retention surface.
+attribution_window: 14d
+exclusions:
+  - internal_test_workspace
+  - deleted_workspace
+dimensions:
+  - experiment_id
+  - variant_id
+source_events:
+  - creator_became_at_risk
+  - creator_reactivated
+freshness_expectation: 15m
+known_limitations:
+  - The local demo uses simulated at-risk and reactivation events.
+guardrails:
+  - unsubscribe_rate
+  - notification_dismissal_rate

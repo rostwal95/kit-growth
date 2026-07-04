@@ -1,0 +1,80 @@
+name: Deploy Vercel Preview
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  deployments: write
+
+concurrency:
+  group: vercel-preview-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  deploy-preview:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    environment:
+      name: preview
+      url: ${{ steps.deploy.outputs.url }}
+    defaults:
+      run:
+        working-directory: apps/web
+    env:
+      APP_RUNTIME: demo
+      NEXT_PUBLIC_APP_RUNTIME: demo
+      NEXT_PUBLIC_EXTERNAL_EGRESS: disabled
+      NEXT_PUBLIC_BUILD_SHA: ${{ github.event.pull_request.head.sha }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+      VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+    steps:
+      - name: Check out pull request
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Verify Vercel deployment credentials
+        run: bash ../../scripts/require_vercel_credentials.sh preview
+      - name: Set up Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 24.18.0
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Verify demo build locally
+        run: npm run check
+      - name: Install Chromium for product tests
+        run: npx playwright install --with-deps chromium
+      - name: Verify the public demo journey
+        run: npm run test:e2e
+        env:
+          E2E_RUNTIME: demo
+      - name: Pull Vercel preview configuration
+        run: npx --yes vercel@54.20.1 pull --yes --environment=preview --token="${VERCEL_TOKEN}"
+      - name: Build Vercel output
+        run: npx --yes vercel@54.20.1 build --target=preview --token="${VERCEL_TOKEN}"
+      - name: Deploy preview
+        id: deploy
+        run: |
+          url="$(npx --yes vercel@54.20.1 deploy --prebuilt --target=preview --token="${VERCEL_TOKEN}")"
+          echo "url=${url}" >> "${GITHUB_OUTPUT}"
+      - name: Smoke protected preview routes and headers
+        run: bash ../../scripts/smoke_vercel_deployment.sh "${{ steps.deploy.outputs.url }}"
+      - name: Verify the deployed public demo journey
+        run: npm run test:e2e
+        env:
+          E2E_BASE_URL: ${{ steps.deploy.outputs.url }}
+          E2E_RUNTIME: demo
+      - name: Preserve deployed browser evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: preview-browser-report
+          path: apps/web/playwright-report
+          if-no-files-found: warn
+          retention-days: 14

@@ -1,0 +1,202 @@
+name: kit-demo
+
+services:
+  postgres:
+    image: postgres:18.4
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-app_development}
+    ports:
+      - "${POSTGRES_HOST_PORT:-5433}:5432"
+    volumes:
+      - pg18_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  redis:
+    image: redis:8.4.4
+    ports:
+      - "${REDIS_HOST_PORT:-6380}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  mailpit:
+    image: axllent/mailpit:v1.30.3
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+
+  minio:
+    image: minio/minio:RELEASE.2025-09-07T16-13-09Z
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minio}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minio123}
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/data
+
+  imgproxy:
+    image: darthsim/imgproxy:v3.30.1
+    environment:
+      IMGPROXY_BIND: ":8080"
+      IMGPROXY_USE_S3: "true"
+      IMGPROXY_S3_ENDPOINT: ${IMGPROXY_S3_ENDPOINT:-http://minio:9000}
+      IMGPROXY_S3_ACCESS_KEY: ${MINIO_ROOT_USER:-minio}
+      IMGPROXY_S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-minio123}
+      IMGPROXY_S3_REGION: ${IMGPROXY_S3_REGION:-us-east-1}
+      IMGPROXY_ALLOW_ORIGIN: "*"
+    ports:
+      - "8080:8080"
+
+  cassandra:
+    image: cassandra:4.1.11
+    ports:
+      - "9042:9042"
+    environment:
+      CASSANDRA_CLUSTER_NAME: monorepo
+      CASSANDRA_DC: dc1
+      CASSANDRA_RACK: rack1
+      # keep local dev resource usage reasonable
+      MAX_HEAP_SIZE: 512M
+      HEAP_NEWSIZE: 128M
+    volumes:
+      - cassandra_data:/var/lib/cassandra
+    healthcheck:
+      test: ["CMD-SHELL", "cqlsh localhost 9042 -e 'DESCRIBE KEYSPACES' >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 60
+
+  cassandra-init:
+    image: cassandra:4.1.11
+    depends_on:
+      cassandra:
+        condition: service_healthy
+    volumes:
+      - ./docker/cassandra/init.cql:/init.cql:ro
+      - ./docker/cassandra/init.sh:/init.sh:ro
+    environment:
+      CASSANDRA_HOST: cassandra
+      CASSANDRA_PORT: 9042
+    entrypoint: ["/bin/bash","/init.sh"]
+    restart: "no"
+
+  api:
+    build:
+      context: ./apps/api
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      cassandra-init:
+        condition: service_completed_successfully
+    environment:
+      RAILS_ENV: ${RAILS_ENV:-development}
+      RAILS_MAX_THREADS: ${RAILS_MAX_THREADS:-5}
+      SECRET_KEY_BASE: ${SECRET_KEY_BASE:-dev_secret_key_base_change_me}
+      DATABASE_URL: ${DATABASE_URL:-postgresql://postgres:postgres@postgres:5432/app_development}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      CASSANDRA_HOST: ${CASSANDRA_HOST:-cassandra}
+      CASSANDRA_PORT: ${CASSANDRA_PORT:-9042}
+      CASSANDRA_KEYSPACE: ${CASSANDRA_KEYSPACE:-app}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
+      MAILER_SMTP_HOST: ${MAILER_SMTP_HOST:-mailpit}
+      MAILER_SMTP_PORT: ${MAILER_SMTP_PORT:-1025}
+      S3_ENDPOINT: ${S3_ENDPOINT:-http://minio:9000}
+      S3_BUCKET: ${S3_BUCKET:-kit-demo}
+      IMGPROXY_URL: ${IMGPROXY_URL:-http://imgproxy:8080}
+      APP_RUNTIME: ${APP_RUNTIME:-api}
+      KIT_API_MODE: ${KIT_API_MODE:-fixture}
+      ENABLE_LIVE_KIT_API: ${ENABLE_LIVE_KIT_API:-false}
+      WEB_APP_ROOT: ${WEB_APP_ROOT:-/web}
+      PORT: 3001
+    volumes:
+      - ./apps/api:/app
+      - ./apps/web:/web:ro
+    ports:
+      - "3001:3001"
+    command: ["bash","-lc","bash entrypoint.sh"]
+    tty: true
+    healthcheck:
+      test: ["CMD-SHELL", "ruby -rnet/http -rjson -e 'u=URI(\"http://localhost:3001/health\"); r=Net::HTTP.get_response(u); exit(r.is_a?(Net::HTTPSuccess) ? 0 : 1)'" ]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  sidekiq:
+    build:
+      context: ./apps/api
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      RAILS_ENV: ${RAILS_ENV:-development}
+      RAILS_MAX_THREADS: ${RAILS_MAX_THREADS:-5}
+      SECRET_KEY_BASE: ${SECRET_KEY_BASE:-dev_secret_key_base_change_me}
+      DATABASE_URL: ${DATABASE_URL:-postgresql://postgres:postgres@postgres:5432/app_development}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      CASSANDRA_HOST: ${CASSANDRA_HOST:-cassandra}
+      CASSANDRA_PORT: ${CASSANDRA_PORT:-9042}
+      CASSANDRA_KEYSPACE: ${CASSANDRA_KEYSPACE:-app}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
+      MAILER_SMTP_HOST: ${MAILER_SMTP_HOST:-mailpit}
+      MAILER_SMTP_PORT: ${MAILER_SMTP_PORT:-1025}
+      S3_ENDPOINT: ${S3_ENDPOINT:-http://minio:9000}
+      S3_BUCKET: ${S3_BUCKET:-kit-demo}
+      IMGPROXY_URL: ${IMGPROXY_URL:-http://imgproxy:8080}
+      APP_RUNTIME: ${APP_RUNTIME:-api}
+      KIT_API_MODE: ${KIT_API_MODE:-fixture}
+      ENABLE_LIVE_KIT_API: ${ENABLE_LIVE_KIT_API:-false}
+    volumes:
+      - ./apps/api:/app
+    command: ["bash","-lc","bundle exec sidekiq -C config/sidekiq.yml"]
+    tty: true
+
+  web:
+    build:
+      context: ./apps/web
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      NODE_ENV: development
+      API_URL: ${API_URL:-http://api:3001}
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:3001}
+      NEXT_PUBLIC_IMGPROXY_URL: ${NEXT_PUBLIC_IMGPROXY_URL:-http://localhost:8080}
+      APP_RUNTIME: ${APP_RUNTIME:-api}
+      NEXT_PUBLIC_APP_RUNTIME: ${NEXT_PUBLIC_APP_RUNTIME:-api}
+      NEXT_DIST_DIR: ${NEXT_DIST_DIR:-.next-docker}
+      PORT: 3000
+      HOSTNAME: 0.0.0.0
+    volumes:
+      - ./apps/web:/app
+      - web_node_modules:/app/node_modules
+    ports:
+      - "3000:3000"
+    command: ["bash","-lc","npm ci --no-audit --no-fund && npm run dev"]
+    tty: true
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  pg18_data:
+  redis_data:
+  cassandra_data:
+  minio_data:
+  web_node_modules:

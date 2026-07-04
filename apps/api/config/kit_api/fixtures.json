@@ -1,0 +1,181 @@
+{
+  "account": {
+    "user": {
+      "email": "creator@example.test"
+    },
+    "account": {
+      "id": 29001,
+      "name": "The Sunday Dispatch",
+      "plan_type": "creator",
+      "primary_email_address": "hello@example.test",
+      "created_at": "2026-01-15T10:00:00Z",
+      "timezone": {
+        "name": "America/New_York",
+        "friendly_name": "Eastern Time (US & Canada)",
+        "utc_offset": "-05:00"
+      }
+    }
+  },
+  "forms": [
+    {
+      "id": 51004,
+      "name": "Creator growth checklist",
+      "created_at": "2026-06-28T09:00:00Z",
+      "type": "embed",
+      "format": "inline",
+      "embed_js": "https://fixtures.example.test/forms/growth.js",
+      "embed_url": "https://fixtures.example.test/forms/growth",
+      "archived": false,
+      "uid": "fixture-growth"
+    },
+    {
+      "id": 51003,
+      "name": "Newsletter home",
+      "created_at": "2026-06-20T09:00:00Z",
+      "type": "hosted",
+      "format": null,
+      "embed_js": "https://fixtures.example.test/forms/home.js",
+      "embed_url": "https://fixtures.example.test/forms/home",
+      "archived": false,
+      "uid": "fixture-home"
+    },
+    {
+      "id": 51002,
+      "name": "Five-day course",
+      "created_at": "2026-06-10T09:00:00Z",
+      "type": "embed",
+      "format": "modal",
+      "embed_js": "https://fixtures.example.test/forms/course.js",
+      "embed_url": "https://fixtures.example.test/forms/course",
+      "archived": false,
+      "uid": "fixture-course"
+    },
+    {
+      "id": 51001,
+      "name": "Archived workshop",
+      "created_at": "2026-05-15T09:00:00Z",
+      "type": "hosted",
+      "format": null,
+      "embed_js": "https://fixtures.example.test/forms/workshop.js",
+      "embed_url": "https://fixtures.example.test/forms/workshop",
+      "archived": true,
+      "uid": "fixture-workshop"
+    }
+  ],
+  "subscribers": [
+    {
+      "id": 149005,
+      "first_name": "Maya",
+      "email_address": "maya@example.test",
+      "state": "active",
+      "created_at": "2026-07-03T10:15:00Z",
+      "fields": { "source": "checklist" }
+    },
+    {
+      "id": 149004,
+      "first_name": "Jordan",
+      "email_address": "jordan@example.test",
+      "state": "active",
+      "created_at": "2026-07-03T08:42:00Z",
+      "fields": { "source": "newsletter" }
+    },
+    {
+      "id": 149003,
+      "first_name": "Samira",
+      "email_address": "samira@example.test",
+      "state": "active",
+      "created_at": "2026-07-02T17:20:00Z",
+      "fields": { "source": "recommendation" }
+    },
+    {
+      "id": 149002,
+      "first_name": "Theo",
+      "email_address": "theo@example.test",
+      "state": "active",
+      "created_at": "2026-07-02T12:05:00Z",
+      "fields": { "source": "course" }
+    },
+    {
+      "id": 149001,
+      "first_name": "Avery",
+      "email_address": "avery@example.test",
+      "state": "cancelled",
+      "created_at": "2026-07-01T14:30:00Z",
+      "fields": { "source": "import" }
+    }
+  ],
+  "broadcasts": [
+    {
+      "id": 30004,
+      "publication_id": 40004,
+      "created_at": "2026-07-02T15:00:00Z",
+      "subject": "The small systems that compound",
+      "preview_text": "A practical growth loop",
+      "description": "Weekly dispatch",
+      "content": "<p>Fixture-only content.</p>",
+      "public": true,
+      "published_at": "2026-07-02T16:00:00Z",
+      "send_at": "2026-07-02T16:00:00Z",
+      "thumbnail_alt": null,
+      "thumbnail_url": null,
+      "public_url": "https://fixtures.example.test/broadcasts/systems",
+      "email_address": "hello@example.test",
+      "email_template": { "id": 6001, "name": "Text Only" },
+      "subscriber_filter": [{ "all": [{ "type": "all_subscribers" }] }]
+    },
+    {
+      "id": 30003,
+      "publication_id": 40003,
+      "created_at": "2026-06-25T15:00:00Z",
+      "subject": "What creator interviews taught us",
+      "preview_text": null,
+      "description": "Weekly dispatch",
+      "content": "<p>Fixture-only content.</p>",
+      "public": true,
+      "published_at": "2026-06-25T16:00:00Z",
+      "send_at": "2026-06-25T16:00:00Z",
+      "thumbnail_alt": null,
+      "thumbnail_url": null,
+      "public_url": "https://fixtures.example.test/broadcasts/interviews",
+      "email_address": "hello@example.test",
+      "email_template": { "id": 6001, "name": "Text Only" },
+      "subscriber_filter": [{ "all": [{ "type": "all_subscribers" }] }]
+    },
+    {
+      "id": 30002,
+      "publication_id": 40002,
+      "created_at": "2026-06-18T15:00:00Z",
+      "subject": "Your first 1,000 readers",
+      "preview_text": null,
+      "description": "Weekly dispatch",
+      "content": "<p>Fixture-only content.</p>",
+      "public": true,
+      "published_at": "2026-06-18T16:00:00Z",
+      "send_at": "2026-06-18T16:00:00Z",
+      "thumbnail_alt": null,
+      "thumbnail_url": null,
+      "public_url": "https://fixtures.example.test/broadcasts/readers",
+      "email_address": "hello@example.test",
+      "email_template": { "id": 6001, "name": "Text Only" },
+      "subscriber_filter": [{ "all": [{ "type": "all_subscribers" }] }]
+    },
+    {
+      "id": 30001,
+      "publication_id": null,
+      "created_at": "2026-07-03T11:00:00Z",
+      "subject": "Draft: next growth loop",
+      "preview_text": null,
+      "description": "Draft fixture",
+      "content": "<p>Fixture-only content.</p>",
+      "public": false,
+      "published_at": null,
+      "send_at": null,
+      "thumbnail_alt": null,
+      "thumbnail_url": null,
+      "public_url": null,
+      "email_address": "hello@example.test",
+      "email_template": { "id": 6001, "name": "Text Only" },
+      "subscriber_filter": [{ "all": [{ "type": "all_subscribers" }] }]
+    }
+  ]
+}

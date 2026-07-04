@@ -1,0 +1,254 @@
+{
+  "new_creator": {
+    "label": "New creator",
+    "description": "A newly created workspace working toward its first published capture.",
+    "overview": {
+      "eligible_workspaces": 100,
+      "activation_rate": 0.21,
+      "median_time_to_value_hours": 18.4,
+      "week_4_retention_rate": 0.12,
+      "monthly_revenue_cents": 0
+    },
+    "funnel": [
+      {
+        "key": "workspace_created",
+        "label": "Workspace created",
+        "count": 100,
+        "definition": "Eligible workspaces with a canonical workspace_created event.",
+        "source_events": ["workspace_created"],
+        "metric_contract_key": null
+      },
+      {
+        "key": "profile_completed",
+        "label": "Profile completed",
+        "count": 62,
+        "definition": "Eligible workspaces that completed a creator profile.",
+        "source_events": ["creator_profile_completed"],
+        "metric_contract_key": null
+      },
+      {
+        "key": "capture_created",
+        "label": "Capture created",
+        "count": 38,
+        "definition": "Eligible workspaces that created a form or landing page.",
+        "source_events": ["capture_created"],
+        "metric_contract_key": null
+      },
+      {
+        "key": "capture_published",
+        "label": "Capture published in 24h",
+        "count": 21,
+        "definition": "Eligible workspaces that published their first capture within 24 hours.",
+        "source_events": ["workspace_created", "capture_published"],
+        "metric_contract_key": "activation.capture_published_24h"
+      },
+      {
+        "key": "first_subscriber",
+        "label": "First subscriber",
+        "count": 8,
+        "definition": "Activated workspaces that acquired a first subscriber.",
+        "source_events": ["subscriber_created"],
+        "metric_contract_key": null
+      }
+    ],
+    "cohorts": [
+      { "cohort": "Week of Jun 15", "eligible": 34, "activated": 7, "week_1_retained": 4, "week_4_retained": 2 },
+      { "cohort": "Week of Jun 22", "eligible": 31, "activated": 6, "week_1_retained": 3, "week_4_retained": 1 },
+      { "cohort": "Week of Jun 29", "eligible": 35, "activated": 8, "week_1_retained": 4, "week_4_retained": 1 }
+    ],
+    "opportunities": [
+      {
+        "id": "publish-first-capture",
+        "title": "Help more creators publish a first capture",
+        "funnel_stage": "capture_published",
+        "reach": 79,
+        "expected_impact": 0.35,
+        "confidence": 0.8,
+        "effort": 2,
+        "score": 11.06,
+        "experiment_key": "activation-checklist-v1",
+        "rationale": "Publication is the largest value-bearing drop-off and unlocks subscriber acquisition."
+      },
+      {
+        "id": "complete-profile",
+        "title": "Clarify the profile setup value",
+        "funnel_stage": "profile_completed",
+        "reach": 38,
+        "expected_impact": 0.15,
+        "confidence": 0.65,
+        "effort": 2,
+        "score": 1.85,
+        "experiment_key": null,
+        "rationale": "Profile completion is an early intent signal but is not itself the activation outcome."
+      }
+    ]
+  },
+  "growing_creator": {
+    "label": "Growing creator",
+    "description": "An active creator with repeat publishing and a growing audience.",
+    "overview": {
+      "eligible_workspaces": 100,
+      "activation_rate": 0.64,
+      "median_time_to_value_hours": 6.2,
+      "week_4_retention_rate": 0.42,
+      "monthly_revenue_cents": 248600
+    },
+    "funnel": [
+      {
+        "key": "workspace_created",
+        "label": "Workspace created",
+        "count": 100,
+        "definition": "Eligible workspaces with a canonical workspace_created event.",
+        "source_events": ["workspace_created"],
+        "metric_contract_key": null
+      },
+      {
+        "key": "profile_completed",
+        "label": "Profile completed",
+        "count": 85,
+        "definition": "Eligible workspaces that completed a creator profile.",
+        "source_events": ["creator_profile_completed"],
+        "metric_contract_key": null
+      },
+      {
+        "key": "capture_created",
+        "label": "Capture created",
+        "count": 73,
+        "definition": "Eligible workspaces that created a form or landing page.",
+        "source_events": ["capture_created"],
+        "metric_contract_key": null
+      },
+      {
+        "key": "capture_published",
+        "label": "Capture published in 24h",
+        "count": 64,
+        "definition": "Eligible workspaces that published their first capture within 24 hours.",
+        "source_events": ["workspace_created", "capture_published"],
+        "metric_contract_key": "activation.capture_published_24h"
+      },
+      {
+        "key": "first_subscriber",
+        "label": "First subscriber",
+        "count": 48,
+        "definition": "Activated workspaces that acquired a first subscriber.",
+        "source_events": ["subscriber_created"],
+        "metric_contract_key": null
+      }
+    ],
+    "cohorts": [
+      { "cohort": "Week of Jun 15", "eligible": 32, "activated": 19, "week_1_retained": 15, "week_4_retained": 12 },
+      { "cohort": "Week of Jun 22", "eligible": 35, "activated": 23, "week_1_retained": 18, "week_4_retained": 15 },
+      { "cohort": "Week of Jun 29", "eligible": 33, "activated": 22, "week_1_retained": 17, "week_4_retained": 15 }
+    ],
+    "opportunities": [
+      {
+        "id": "first-broadcast",
+        "title": "Turn activation into a first audience send",
+        "funnel_stage": "first_subscriber",
+        "reach": 52,
+        "expected_impact": 0.22,
+        "confidence": 0.72,
+        "effort": 3,
+        "score": 2.75,
+        "experiment_key": null,
+        "rationale": "Creators who acquire a subscriber but never send miss the repeat-value loop."
+      },
+      {
+        "id": "shorten-time-to-value",
+        "title": "Shorten the path from capture creation to publication",
+        "funnel_stage": "capture_published",
+        "reach": 9,
+        "expected_impact": 0.18,
+        "confidence": 0.76,
+        "effort": 2,
+        "score": 0.62,
+        "experiment_key": "activation-checklist-v1",
+        "rationale": "A smaller but high-confidence opportunity remains between creation and publication."
+      }
+    ]
+  },
+  "at_risk_creator": {
+    "label": "At-risk creator",
+    "description": "A previously activated creator whose recent publishing habit is declining.",
+    "overview": {
+      "eligible_workspaces": 100,
+      "activation_rate": 0.74,
+      "median_time_to_value_hours": 4.8,
+      "week_4_retention_rate": 0.18,
+      "monthly_revenue_cents": 82000
+    },
+    "funnel": [
+      {
+        "key": "workspace_created",
+        "label": "Workspace created",
+        "count": 100,
+        "definition": "Eligible workspaces with a canonical workspace_created event.",
+        "source_events": ["workspace_created"],
+        "metric_contract_key": null
+      },
+      {
+        "key": "profile_completed",
+        "label": "Profile completed",
+        "count": 90,
+        "definition": "Eligible workspaces that completed a creator profile.",
+        "source_events": ["creator_profile_completed"],
+        "metric_contract_key": null
+      },
+      {
+        "key": "capture_created",
+        "label": "Capture created",
+        "count": 80,
+        "definition": "Eligible workspaces that created a form or landing page.",
+        "source_events": ["capture_created"],
+        "metric_contract_key": null
+      },
+      {
+        "key": "capture_published",
+        "label": "Capture published in 24h",
+        "count": 74,
+        "definition": "Eligible workspaces that published their first capture within 24 hours.",
+        "source_events": ["workspace_created", "capture_published"],
+        "metric_contract_key": "activation.capture_published_24h"
+      },
+      {
+        "key": "first_subscriber",
+        "label": "First subscriber",
+        "count": 60,
+        "definition": "Activated workspaces that acquired a first subscriber.",
+        "source_events": ["subscriber_created"],
+        "metric_contract_key": null
+      }
+    ],
+    "cohorts": [
+      { "cohort": "Week of Jun 15", "eligible": 33, "activated": 25, "week_1_retained": 14, "week_4_retained": 7 },
+      { "cohort": "Week of Jun 22", "eligible": 34, "activated": 25, "week_1_retained": 13, "week_4_retained": 6 },
+      { "cohort": "Week of Jun 29", "eligible": 33, "activated": 24, "week_1_retained": 12, "week_4_retained": 5 }
+    ],
+    "opportunities": [
+      {
+        "id": "restore-publishing-habit",
+        "title": "Restore a consistent publishing habit",
+        "funnel_stage": "week_4_retained",
+        "reach": 82,
+        "expected_impact": 0.28,
+        "confidence": 0.68,
+        "effort": 4,
+        "score": 3.9,
+        "experiment_key": null,
+        "rationale": "Activation is healthy, but the week-four retention collapse is now the largest opportunity."
+      },
+      {
+        "id": "reactivate-audience",
+        "title": "Prompt an audience re-engagement send",
+        "funnel_stage": "first_subscriber",
+        "reach": 40,
+        "expected_impact": 0.2,
+        "confidence": 0.62,
+        "effort": 3,
+        "score": 1.65,
+        "experiment_key": null,
+        "rationale": "Existing audience value can be recovered without repeating acquisition."
+      }
+    ]
+  }
+}

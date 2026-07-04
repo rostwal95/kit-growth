@@ -1,0 +1,7 @@
+.bundle
+coverage
+log/*
+storage/*
+tmp/*
+vendor/bundle
+.env*

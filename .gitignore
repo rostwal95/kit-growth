@@ -1,0 +1,63 @@
+# Environment
+.env
+.env.local
+.env.*.local
+
+# OS
+.DS_Store
+
+# Docs/artifacts
+*.html
+
+# Temp/editor artifacts
+*.log
+*.tmp
+*.swp
+*.swo
+*.bak
+*.orig
+*.rej
+*.pid
+
+# ---------------------------
+# Rails
+# ---------------------------
+/apps/api/log/*
+!/apps/api/log/.keep
+/apps/api/tmp/*
+!/apps/api/tmp/.keep
+/apps/api/.bundle
+/apps/api/vendor/bundle
+/apps/api/.ruby-gemset
+/apps/api/storage/*
+!/apps/api/storage/.keep
+/apps/api/public/uploads/*
+/apps/api/public/storage/*
+/apps/api/coverage
+
+# ---------------------------
+# Node / Next
+# ---------------------------
+# Root installs/logs
+/node_modules
+npm-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+/apps/web/node_modules
+/apps/web/.next
+/apps/web/.next-*
+/apps/web/out
+/apps/web/.turbo
+/apps/web/.cache
+/apps/web/next-env.d.ts
+/apps/web/playwright-report
+/apps/web/test-results
+/apps/web/tsconfig.tsbuildinfo
+.eslintcache
+.vercel
+/coverage
+
+# Editor / tooling
+.vscode
+.idea
