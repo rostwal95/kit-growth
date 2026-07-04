@@ -7,7 +7,7 @@ gem "puma", ">= 6.0"
 gem "pg", "~> 1.5"
 gem "bcrypt", "~> 3.1"
 gem "csv"
-gem "image_processing", "1.14.0"
+gem "image_processing", "2.0.2"
 
 # Background jobs
 gem "sidekiq", "~> 8.1"
