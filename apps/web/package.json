@@ -69,7 +69,7 @@
     "@types/react": "19.2.17",
     "@types/react-dom": "19.2.3",
     "autoprefixer": "10.5.2",
-    "eslint": "9.39.4",
+    "eslint": "10.7.0",
     "eslint-config-next": "16.2.10",
     "fake-indexeddb": "6.2.5",
     "jsdom": "29.1.1",
