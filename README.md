@@ -44,6 +44,10 @@ Use the release record to identify which candidate is deployed publicly. The wal
 
 ## 90-second reviewer walkthrough
 
+https://github.com/user-attachments/assets/a2762ecf-e735-4a4a-a104-d76b6864518f
+
+The captioned demo shows both Apps workflows, human approval and replay, and the Operations alerts clearing.
+
 Start the [local demo](#credential-free-demo-runtime) and choose **Start the 90-second walkthrough** on the entry page. In API mode, sign in as a workspace owner or admin and open **Automate → Apps → Welcome Sequence Health**.
 
 1. Select **Connect sample account**, choose **Sunday Dispatch Signup** and **New reader welcome**, then select **Start monitoring**. One of two eligible opt-ins enrolled within 24 hours.
@@ -111,8 +115,6 @@ This original 960 × 720 capture is the **Workspace preview** shown in signup an
 Both sample handoff alerts show **Cleared** after their respective replays. The timings are from this automated browser walkthrough. Fixtures run locally, so queue age displays **No worker queue**.
 
 ![Apps Operations after Welcome Sequence Health and Purchase-to-Tag Health recover their sample handoffs](docs/images/apps-operations.png)
-
-The new demo video will use the verified Vercel release. [90-second recording outline](docs/kit-rate-limit-maintenance.md#record-the-demo)
 
 ## Quick start
 
