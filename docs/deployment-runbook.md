@@ -4,7 +4,7 @@ Vercel hosts the credential-free Next.js demo in `apps/web`. Rails, Sidekiq, Pos
 
 ## Release status
 
-On December 3, 2026, the existing public demo passed the read-only route and security header smoke. It served the previous 2560 × 1440 poster, and `/__release_sha.txt` returned HTTP 404. The current local candidate includes the original 960 × 720 Sunday Dispatch workspace preview and a release marker. Protected staging and promotion are pending. [Public demo](https://kit-growth.vercel.app)
+On December 3, 2026, the public alias passed the read-only route and security header smoke. It served the previous 2560 × 1440 poster, and `/__release_sha.txt` returned HTTP 404. The verified product commit, `32325b35ea46e65b70792e23ba63b8de99a12bc2`, bundles the original 960 × 720 Sunday Dispatch preview. The release build writes the exact candidate SHA into the marker. Protected staging still needs a verified entry before promotion. [Public demo](https://kit-growth.vercel.app) · [Workspace preview](../apps/web/public/onboarding/video-preview.png)
 
 ## One-time setup
 
@@ -13,7 +13,7 @@ On December 3, 2026, the existing public demo passed the read-only route and sec
 3. Enable Deployment Protection for preview and staged production URLs. Keep the public production alias reachable without a credential.
 4. Configure `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, and `VERCEL_AUTOMATION_BYPASS_SECRET` in the matching GitHub `preview` and `production` environments. Use the environment approval gates and protect `main`. Inspect secret names in GitHub without revealing values.
 
-Keep the legacy GitHub preview workflow disabled while `main` still contains the credential-bearing PR build. The first rollout uses credential-free PR verification. After the hardened workflow and publisher land on `main`, enable protected previews for later internal PRs. The new preview workflow gets its workflow definition and publisher from the trusted base revision. Use the new production workflow once the reviewed commit has passed CI on `main`. [GitHub guidance on the base-branch workflow](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target)
+The protected preview workflow uses the workflow definition and publisher from the PR’s trusted base revision. If that base predates the hardened workflow, keep the legacy credential-bearing preview job disabled until the new workflow and publisher land on `main`. Use credential-free PR checks during that bootstrap. Production requires successful CI on the exact reviewed `main` commit. [Preview workflow](../.github/workflows/deploy-preview.yml) · [GitHub guidance on the base-branch workflow](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target)
 
 ## Local release proof
 
@@ -43,6 +43,8 @@ The publisher checks the project settings, environment variable metadata, and li
 To repeat the preview checks, set `PREVIEW_URL` to the immutable deployment URL and `CANDIDATE_SHA` to its full commit SHA. Load `VERCEL_AUTOMATION_BYPASS_SECRET` into the local environment through the configured credential store. The shell and Playwright exchange it for a cookie scoped to the deployment. Playwright clears the bypass secret before browser workers start, disables traces, and removes the cookie file afterward.
 
 ```bash
+: "${CANDIDATE_SHA:?Set CANDIDATE_SHA to the full deployment commit SHA}"
+: "${PREVIEW_URL:?Set PREVIEW_URL to the immutable deployment URL}"
 bash scripts/smoke_vercel_deployment.sh "$PREVIEW_URL" apps/web/public/onboarding/video-preview.png "$CANDIDATE_SHA"
 (cd apps/web && E2E_RUNTIME=demo E2E_BASE_URL="$PREVIEW_URL" mise exec -- npm run test:e2e)
 ```
@@ -55,6 +57,7 @@ bash scripts/smoke_vercel_deployment.sh "$PREVIEW_URL" apps/web/public/onboardin
 4. The workflow rechecks the current commit and CI before promoting the verified deployment. Its final step compares the public alias, poster, and marker against the exact candidate.
 
 ```bash
+: "${CANDIDATE_SHA:?Set CANDIDATE_SHA to the approved main commit}"
 bash scripts/smoke_public_demo.sh https://kit-growth.vercel.app apps/web/public/onboarding/video-preview.png "$CANDIDATE_SHA"
 ```
 
@@ -80,9 +83,9 @@ Rails confirmation and incentive mail use Mailpit locally. Configure `PUBLIC_API
 
 For a proxied API, set `TRUSTED_PROXY_CIDRS` to the real ingress addresses and trusted hops. Restrict direct origin access and have the ingress construct `X-Forwarded-For` from the verified visitor address. Check separate rate-limit buckets for two actual visitors. When the list is empty, Rails uses the direct peer address. [Rails remote IP handling](https://api.rubyonrails.org/classes/ActionDispatch/RemoteIp.html) · [Cloudflare visitor headers](https://developers.cloudflare.com/fundamentals/reference/http-headers/)
 
-Provide `BROADCAST_POSTAL_ADDRESS`, the HTTPS `BROADCAST_UNSUBSCRIBE_URL` ending in `/v1/unsubscribe`, and the sender on the API and worker. Enable `BROADCAST_DKIM_ONE_CLICK_SIGNED` after confirming the SMTP provider signs both unsubscribe headers with DKIM. Use a previously sent message to exercise one-click and browser unsubscribe. [RFC 8058](https://www.rfc-editor.org/rfc/rfc8058.html)
+Provide `BROADCAST_POSTAL_ADDRESS`, the HTTPS `BROADCAST_UNSUBSCRIBE_URL` ending in `/v1/unsubscribe`, and `MAILER_FROM` with a verified sender domain on the API and worker. The local Compose SMTP configuration targets Mailpit. Set up the actual SMTP relay separately for an authorized private deployment. Enable `BROADCAST_DKIM_ONE_CLICK_SIGNED=true` after confirming the provider signs both unsubscribe headers with DKIM. Use a previously sent message to exercise one-click and browser unsubscribe. [RFC 8058](https://www.rfc-editor.org/rfc/rfc8058.html)
 
-Set `TRACKING_CLICK_ENDPOINT` to the trusted HTTPS `/v1/broadcast_click` URL to enable click tracking outside development and test. Unset it to send future mail with direct links. Keep the endpoint for links in earlier broadcasts. Redirects use the approved destination and a recipient-bound signature.
+Use the trusted API’s `/v1/pixel.gif` for `TRACKING_PIXEL_ENDPOINT` and its HTTPS `/v1/broadcast_click` for `TRACKING_CLICK_ENDPOINT` to enable the corresponding tracking outside development and test. Unset click tracking to send future mail with direct links. Keep the endpoint for links in earlier broadcasts. Redirects use the approved destination and a recipient-bound signature.
 
 For an authorized SendGrid rollout, set `SENDGRID_EVENT_WEBHOOK_PUBLIC_KEY` on Rails and configure delivery to `/v1/webhooks/sendgrid`. Verify signed bounce and complaint delivery for a synthetic recipient. Clearing the key disables new ingress. Keep Sidekiq running to finish accepted jobs. [SendGrid Event Webhook security](https://www.twilio.com/docs/sendgrid/for-developers/tracking-events/getting-started-event-webhook-security-features)
 
@@ -98,6 +101,8 @@ docker compose exec -T api bundle exec rails runner script/welcome_sequence_heal
 
 ## Local release evidence
 
+These results describe the product build at `32325b3`. Hosted verification is tracked separately under [release status](#release-status).
+
 | Gate | Latest local verification |
 | --- | --- |
 | Application checks | 64 web tests and 267 Rails examples passed on December 3, 2026. |
@@ -112,4 +117,4 @@ docker compose exec -T api bundle exec rails runner script/welcome_sequence_heal
 
 The local assembly used the verified Next.js output after the isolated Vercel compile encountered a local compiler socket restriction. The hosted workflow performs a fresh compile before assembling its artifact.
 
-The July 4, 2026 bootstrap hotfix separated demo record migration from the IndexedDB database version. Older open tabs can retain their connection while the demo initializes. A deterministic memory fallback and navigation watchdog cover unavailable storage. The current tests retain both regressions.
+Browser regressions cover demo record migration with older tabs open, the in-memory fallback for unavailable storage, and the demo navigation watchdog. [Runtime design](../design.md#34-runtime-and-public-content-resolution)

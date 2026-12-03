@@ -1,6 +1,6 @@
 # Kit Growth product design and architecture
 
-**Target stack:** React 19.3.1 + Next.js 16.5.0 (App Router) + TypeScript 6.0.3 + Tailwind CSS 4.3.5 + Radix/shadcn UI • Ruby 4.0.10 + Rails 8.1.4.1 API • Sidekiq + Redis • PostgreSQL • Cassandra (events)
+**Current stack:** React 19.3.1, Next.js 16.5.0, TypeScript 6.0.3, Tailwind CSS 4.3.5, and Radix/shadcn UI. Local API mode uses Ruby 4.0.10, Rails 8.1.4.1, Sidekiq, Redis, and PostgreSQL. Cassandra is an optional event-store adapter.
 
 | Document field | Current value |
 |---|---|
@@ -14,7 +14,7 @@
 
 API mode uses Mailpit for mail delivery, local disk for media, and fixture-backed Unsplash and Kit integrations. Demo mode runs in the browser with deterministic repositories and simulated providers. Both modes support product verification without SaaS credentials.
 
-Exact versions and lockfiles define the supported stack. The runtime pins are Node.js 24.23.0 and Ruby 4.0.10. The Rails image pipeline uses `image_processing` 2.2.2 with MiniMagick. GitHub Actions use full commit SHA pins. [Dependency compatibility decisions](README.md#dependency-compatibility-decisions)
+Exact versions and lockfiles define the supported stack. The runtime pins are Node.js 24.23.0 and Ruby 4.0.10. Rails pins `image_processing` 2.2.2 and configures Active Storage to use MiniMagick. GitHub Actions use full commit SHA pins. [Tech stack](README.md#tech-stack)
 
 ## Contents
 
@@ -136,40 +136,62 @@ Core tokens from the [web stylesheet](apps/web/app/globals.css).
 
 ### 3.1 High-level system architecture
 
+```mermaid
+flowchart LR
+    subgraph Hosted["Vercel demo"]
+        NextDemo["Next.js and seeded public pages"] --> DemoUI["Browser product UI"]
+        DemoUI <--> IndexedDB["IndexedDB workspace state"]
+        DemoUI <--> LocalStorage["Per-workflow localStorage"]
+    end
+    subgraph Local["Local API mode"]
+        Web["Next.js and browser client"] --> Rails["Rails API"]
+        Rails --> Postgres["PostgreSQL domain records and events"]
+        Rails --> Disk["Rails disk media"]
+        Rails --> Redis["Redis job queue"]
+        Redis --> Sidekiq["Sidekiq workers"]
+        Sidekiq <--> Postgres
+        Sidekiq --> Mailpit["Mailpit SMTP"]
+        Rails -. optional event adapter .-> Cassandra["Cassandra"]
+        Sidekiq -. optional event adapter .-> Cassandra
+    end
+```
+
 | Boundary | Current implementation |
-|---|---|
+| --- | --- |
 | Demo web | Next.js serves seeded public content and loads browser-local product and integration repositories. Vercel hosts this mode. |
 | Local API | Next.js calls Rails over HTTP. PostgreSQL stores domain records and is the default event store. |
 | Background work | Redis backs Sidekiq. The worker polls PostgreSQL for pending integration attempts and due broadcast batches. |
 | Local providers | Mailpit receives email, Rails stores media on disk, and Kit and Unsplash calls use fixtures. |
-| Optional event adapter | Cassandra exercises event-store parity. Certified experiment and welcome enrollment measurement use PostgreSQL. |
+| Optional event adapter | Cassandra exercises event-store parity in API mode. Certified experiments, both integration-health reports, and signed broadcast engagement use PostgreSQL. |
 
-[Docker Compose](compose.yml) defines the local services. [The original architecture sketch](system_architecture.png) records an earlier design with proposed external services.
+Docker Compose defines the running local services, including Cassandra for parity testing even when PostgreSQL is selected. The earlier PNG is retained as a historical sketch. [Docker Compose](compose.yml) · [Historical architecture sketch](system_architecture.png)
 
 ### 3.2 Email sending pipeline (sequence table)
 
 | Step | Actor | Action | Notes |
 |---:|---|---|---|
-| 1 | Creator | Reviews and approves a broadcast | Selects an active audience and immediate or scheduled delivery |
-| 2 | Web | `POST /v1/broadcasts/:id/send` | Includes `Idempotency-Key`, audience, and an optional future `scheduled_for` |
+| 1 | Workspace owner or admin | Reviews a broadcast | `POST /v1/broadcasts/:id/review` returns a revision for the draft and eligible audience |
+| 2 | Web | `POST /v1/broadcasts/:id/send` | Includes `Idempotency-Key`, audience, `review_revision`, and an optional future `scheduled_for` |
 | 3 | API | Writes batch and recipients in one transaction | Snapshots sender, subject, rendered content, audience, and recipient addresses |
-| 4 | API and Sidekiq | Dispatch the batch when due | The worker recovers due or interrupted batches using dispatch and processing leases |
-| 5 | Sidekiq | Sends approved email through Mailpit | Rechecks active subscriber status and address before SMTP. Interrupted or ambiguous attempts are marked uncertain. |
+| 4 | API and Sidekiq | Dispatch the batch when due | The API attempts dispatch after commit. The worker recovers due or interrupted batches using dispatch and processing leases. |
+| 5 | Sidekiq | Sends approved email through Mailpit | Rechecks active subscriber status and address before SMTP. Eligible connection and temporary failures use bounded retries. Interrupted or ambiguous handoffs remain uncertain. |
 | 6 | Mailpit | Captures delivery | Inspect in Mailpit UI |
 | 7 | API | Accepts signed open and click observations | The public routes use recipient-bound tokens. Clicks redirect to the approved destination. Workspace admins can also simulate engagement with local Mailpit fixtures. |
 | 8 | Sidekiq and PostgreSQL | Write one engagement event per recipient and type | The event advances the recipient’s engagement timestamp and updates rollups. |
 
-Cancel a scheduled broadcast before it starts to return it to draft and cancel its queued recipients. Browser-demo schedules settle locally when Broadcasts is opened after the scheduled time.
+An owner or admin can cancel a queued schedule before it starts, returning the broadcast to draft and cancelling queued recipients. Demo schedules settle in browser-local state when Broadcasts is opened after the scheduled time. [Local broadcast examples](docs/rails-api-local.md#create-send-or-schedule-a-broadcast)
 
 ### 3.3 Event ingestion pipeline (sequence table)
 
 | Step | Actor | Action | Notes |
 |---:|---|---|---|
-| 1 | Authenticated API client | `POST /v1/events` | Bearer token and `X-Workspace-ID` prove membership |
-| 2 | API | Validates + normalizes | Adds workspace and content context |
-| 3 | API | Enqueues ingest job | Returns 202 immediately |
-| 4 | Sidekiq | Writes to event store | PostgreSQL or Cassandra adapter |
-| 5 | Sidekiq | Updates rollups | Writes to `daily_rollups` |
+| 1 | Authenticated API client | `POST /v1/events` | Rails resolves workspace membership from the bearer session and requested workspace. |
+| 2 | API | Validates the event envelope | The registry rejects internal events from this route. Rails supplies workspace, actor, and source. |
+| 3 | API | Enqueues `IngestEventJob` | A successful enqueue returns `202 Accepted` with the event and job IDs. |
+| 4 | Sidekiq | Writes to the selected event store | An identical event retry preserves the original. Reusing an event ID for a different envelope raises an idempotency conflict. |
+| 5 | Sidekiq | Projects eligible events | PostgreSQL records one projection per workspace and event in `event_projections`. Registered rollup metrics update `daily_rollups`, and certified engagement advances the subscriber timestamp. |
+
+In the default PostgreSQL path, ingestion holds a shared workspace lock while persisting events and projections. Rollup rebuilds take a conflicting workspace lock before replacing derived values. Server-owned event producers use the same envelope and event store. [Event registry](apps/api/app/services/measurement/event_registry.rb) · [Ingest job](apps/api/app/jobs/ingest_event_job.rb)
 
 ### 3.4 Runtime and public-content resolution
 
@@ -182,10 +204,10 @@ The web application supports two explicit modes behind shared `AppServices` cont
 | Server-rendered public records | Rails public endpoints | `lib/publicContent.ts` and the deterministic Sunday Dispatch seed |
 | Form and landing-page submissions | Rails submission endpoints | Browser-local fake submissions that create local subscribers |
 | Capture draft previews | Workspace-scoped Rails records | Browser-local draft snapshots |
-| Integration health | Workspace-scoped Rails receipts and attempts, Sidekiq, and PostgreSQL events | Browser-local fixture verification, receipts, attempts, and event-derived reports |
+| Integration health | Workspace-scoped Rails receipts and attempts, Sidekiq, and PostgreSQL events | Per-workflow `localStorage` for fixture receipts, attempts, and events, with in-memory fallback |
 | External providers | Mailpit, local media storage, and fixture Kit data | Deterministic fake mailer, webhook, billing, media, and Kit providers |
 
-Server Components cannot read browser IndexedDB. Public profile, form, and landing-page routes therefore resolve through `lib/publicContent.ts`, which preserves one published-record contract across both runtimes. In demo mode, only published fixtures are returned; unknown handles, unknown IDs, and draft landing pages return 404. Next.js 16 dynamic route parameters are asynchronous and must be awaited before this lookup.
+Public profile, form, and landing-page routes resolve through `lib/publicContent.ts`. In demo mode, the server reads the seeded profile and published captures while browser mutations stay in local repositories. Unknown handles, unknown IDs, and draft captures return 404. Next.js 16 dynamic parameters are awaited before this lookup.
 
 Public submission components use `GrowthContentRepository` in both modes. API-mode public calls omit bearer credentials and workspace headers. Published captures use structured styling and omit publisher-supplied CSS and header code. Redirects carry no subscriber data.
 
@@ -205,14 +227,14 @@ Scope Vercel upload credentials to the publishing step and scope protection-bypa
 
 ### 3.6 Welcome Sequence Health and repair replay
 
-1. The operator connects a fixture account, selects a form and sequence, and runs a sample signup. API mode commits the receipt and a pending attempt to PostgreSQL. The receipt pins the fixture body bytes, version, and SHA-256. The browser demo stores the same information locally.
-2. Sidekiq dispatches queued attempts and scans for missed enqueues every five seconds. A lease limits duplicate dispatch. An attempt that remains queued for 45 seconds becomes failed and replayable. Late jobs cannot replace a terminal attempt.
-3. Fixture processing validates timestamped signatures and derives event IDs from the connection and provider event IDs. API writes use the existing event store. The report scopes events to the workspace, connection, and monitored form and sequence.
-4. The report counts the earliest opt-in per subscriber once its 24-hour window closes. An enrollment counts when its event time is within that window. The UI displays pending opt-ins, eligible and enrolled counts, the enrollment rate, median delay, and freshness.
-5. The operator reviews the recorded patch and independent fixture results. Approval creates a recovery receipt linked to the original signup and the verified repair digest. Its fixture replays the original opt-in and adds the missing enrollment. The opt-in deduplicates, so enrollment moves from one of three to two of three. Review and replay history keep the before and after counts, evidence digest, and attempt outcomes.
-6. Replay of the recovery receipt suppresses both duplicate events. A paused monitor stops fixture processing, with resume, replay, and disconnect available from its Apps card.
+1. The operator connects a sample account and configures either a signup form and sequence or a checkout product and buyer tag. The workflows have separate monitors and connection IDs. API mode commits a receipt and pending attempt to PostgreSQL and pins fixture body bytes, version, and SHA-256. The browser demo stores the equivalent state locally.
+2. Rails attempts dispatch after commit. A Sidekiq recovery poll checks for missed enqueues every five seconds, with a 12-second dispatch lease. An attempt that stays queued for 45 seconds becomes failed and replayable. A late worker leaves a terminal attempt intact.
+3. The fixture worker validates timestamped signatures and derives event IDs from the connection and provider event ID. The report reads the existing `events` table and scopes by workspace, workflow source, connection, and selected pair.
+4. Welcome counts the earliest opt-in per subscriber. Purchase-to-Tag counts the earliest observation per order, including separate orders by one buyer. Each input becomes eligible once its full 24-hour window closes, and the matching enrollment or tag counts when observed within that window. The UI shows pending inputs, counts, coverage, median delay, and freshness.
+5. The operator reviews the recorded patch and independent fixture results. Approval pins a repair plan linked to the original receipt, connection, and verified evidence digest. A successful fixture restores the acknowledgement and moves the sample from one of three to two of three. Persistent rate limiting leaves coverage unchanged. The repair receipt retains the before and after counts, resolved bodies, and lookup trace.
+6. Replay of a successful repair uses the stored fixture bodies and skips the two duplicate events. Paused or otherwise inactive connections block fixture processing. Resume and replay are available from the monitor, and reconnecting after disconnect creates a new connection scope.
 
-The independent Ruby evaluation uses the same response parser, retry policy, and manifest for the welcome lookup variants and the tag-to-automation fixture. The recorded baseline fails all three wire cases, and the candidate passes all three. The tag fixture demonstrates response-contract reuse through the same evidence pipeline. [Integration ADR](docs/adr/0001-credential-free-integration-processing.md) · [Repair walkthrough](docs/kit-rate-limit-maintenance.md)
+The independent Ruby evaluation uses the same response parser, retry policy, and manifest for the welcome lookup variants and the tag-to-automation fixture. The recorded baseline fails all three wire cases, and the candidate passes all three. The virtual HTTP retry clock, recorded repair interval, and Operations recovery and review durations measure separate outcomes. [Integration ADR](docs/adr/0001-credential-free-integration-processing.md) · [Repair walkthrough](docs/kit-rate-limit-maintenance.md)
 
 ---
 
@@ -341,7 +363,7 @@ All routes below assume the authenticated shell unless noted.
 **Identity contract:**
 - Root metadata uses “Kit Growth.”
 - Product-shell wordmark is “Kit,” with a “Demo” badge only in demo mode.
-- The public entry must migrate remaining legacy “Kit Builders” customer-facing copy to the canonical product name.
+- The public entry still shows the legacy “Builders” badge next to the Kit wordmark. Product metadata and documentation use Kit Growth.
 
 **Radix/shadcn used:** navigation-menu, dropdown-menu, popover, badge, button, separator
 
@@ -381,7 +403,7 @@ All routes below assume the authenticated shell unless noted.
 **Data dependencies**
 - API: `GET /v1/dashboard`, `GET /v1/analytics/broadcasts`, `GET /v1/analytics/broadcasts/latest`
 - PostgreSQL tables: `workspaces`, `subscribers`, `broadcasts`, `broadcast_send_batches`, `purchases`, `daily_rollups`
-- Event store: `events` (PostgreSQL) or `events_by_day` (Cassandra)
+- PostgreSQL `events` supply recorded activation milestones and recent email engagement. The Cassandra adapter covers generic event-store compatibility, with certified activation and integration-health metrics on PostgreSQL.
 
 ### 6.3 Subscribers (Overview + List)
 
@@ -462,7 +484,7 @@ All routes below assume the authenticated shell unless noted.
 **Data dependencies**
 - API: `GET /v1/grow/content?type=landing_page|form&start=YYYY-MM-DD&end=YYYY-MM-DD`
 - PostgreSQL: `forms`, `landing_pages`, `form_submissions`, `daily_rollups`
-- Event store: page_view events aggregated into `daily_rollups`
+- The report reads `grow_subscribers`, `grow_visitors`, and per-capture metrics from `daily_rollups`. A new published-capture submission increments subscriber totals through the capture service. [Capture submission](apps/api/app/services/captures/submission.rb) · [Report](apps/api/app/services/grow/content_report.rb)
 
 ### 6.7 Capture Type Selection Wizard (Form vs Landing Page)
 
@@ -762,7 +784,7 @@ In demo mode these frontend routes use `lib/publicContent.ts`; the Rails endpoin
 
 ### 6.25 Apps & Integrations
 
-The Apps route is `/automations/integrations`. [KitFixtureExplorer](apps/web/components/integrations/KitFixtureExplorer.tsx) selects Welcome Sequence Health, Purchase-to-Tag Health, or Operations from the `app` query parameter. [IntegrationHealth](apps/web/components/integrations/IntegrationHealth.tsx) renders both monitors and opens [MaintenanceDrill](apps/web/components/integrations/MaintenanceDrill.tsx) for review. [AppsOperations](apps/web/components/integrations/AppsOperations.tsx) compares delivery and recovery across the two workflows.
+The Apps route is `/automations/integrations`. The route page selects Welcome Sequence Health, Purchase-to-Tag Health, or Operations from the `app` query parameter. `KitFixtureExplorer` wraps the selected surface with the synthetic app catalog. `IntegrationHealth` renders either monitor and opens `MaintenanceDrill` for review. `AppsOperations` compares delivery and recovery across the workflows. [Route page](apps/web/app/%28app%29/automations/integrations/page.tsx) · [Fixture explorer](apps/web/components/integrations/KitFixtureExplorer.tsx) · [Integration monitor](apps/web/components/integrations/IntegrationHealth.tsx) · [Repair review](apps/web/components/integrations/MaintenanceDrill.tsx) · [Operations](apps/web/components/integrations/AppsOperations.tsx)
 
 Connect the sample account and select a form and sequence. Simulate a signup to review a missed enrollment. The approval panel starts with the diagnosis and patch summary. **View source diff** and **Independent evaluation evidence** disclose the underlying changes and fixture results. Recorded repair time uses the timestamps of the observed failing and passing runs. Reviewer time measures the current approval separately. Declining leaves the measured outcome intact. Approval replays the original signup, and **View replay result** opens the result after processing. Delivery history records the result and supports another replay. The same screen supports pause, resume, and disconnect. [Repair walkthrough](docs/kit-rate-limit-maintenance.md)
 
@@ -983,7 +1005,7 @@ Missing evidence produces an unavailable duration. Signup and checkout sample al
 **Broadcasts**
 - `GET /v1/broadcasts`, `POST /v1/broadcasts`
 - `GET /v1/broadcasts/:id`, `PATCH /v1/broadcasts/:id`, `DELETE /v1/broadcasts/:id`
-- `POST /v1/broadcasts/:id/review` accepts an audience and returns preview HTML and a revision.
+- `POST /v1/broadcasts/:id/review` accepts an audience and returns preview HTML and a revision. Review, send, and cancellation require a workspace owner or admin.
 - `POST /v1/broadcasts/:id/send` requires `Idempotency-Key`, the audience, and `review_revision`. Its optional `scheduled_for` accepts a future ISO 8601 timestamp with a time zone. The response is `202 Accepted` and identifies the send batch.
 - Cancel a queued schedule with `PATCH /v1/broadcasts/:id` and `{ "broadcast": { "status": "draft" } }`.
 
@@ -1040,9 +1062,11 @@ Missing evidence produces an unavailable duration. Signup and checkout sample al
 - Workspace-scoped data is keyed by `workspace_id`.
 - Editor documents are stored as JSON in `forms.document`, `landing_pages.document`, and `broadcasts.document`.
 - Broadcast batches snapshot approved content, scheduling time, and audience. Recipient rows preserve the address at approval and track delivery, cancellation, consent skips, and uncertainty.
-- Welcome receipts pin fixture input and link an approved recovery to its original signup. Attempt rows preserve dispatch and replay history. Enrollment is calculated from `events`.
+- Both integration-health workflows use the `welcome_sequence_*` tables. A monitor is unique per workspace and workflow. Receipts pin fixture input and link approved repairs to original signups or purchases. Attempt rows preserve dispatch and replay history. Reports derive coverage from `events`.
 
 ### 9.2 Tables (from migrations)
+
+The checked-in schema is the generated reference for current columns, indexes, and constraints. CI replays the migrations in a fresh database and compares the resulting schema. [PostgreSQL schema](apps/api/db/schema.rb)
 
 - `api_access_tokens`
 - `automation_runs`
@@ -1091,27 +1115,20 @@ Missing evidence produces an unavailable duration. Signup and checkout sample al
 
 ### 10.1 Adapter selection
 
-`EventStore` uses PostgreSQL by default. `EVENT_STORE=cassandra` selects the Cassandra adapter. Certified experiments, welcome enrollment measurement, and the signed broadcast engagement projection use PostgreSQL. Managed rollup rebuilds share a workspace lock with ingestion and require the PostgreSQL adapter. Experiment conversion rates use fully observed exposures and track pending exposures separately.
+`EventStore` uses PostgreSQL by default. Setting `EVENT_STORE=cassandra` on a Rails process selects the optional adapter. Use consistent settings for the API and worker when exercising that mode. Certified experiments, both integration-health reports, and signed broadcast engagement use PostgreSQL. Managed rollup rebuilds require PostgreSQL and take a workspace lock that conflicts with ingestion. Experiment conversion rates use fully observed exposures and track pending exposures separately. [Adapter selector](apps/api/app/services/event_store.rb) · [Rollup rebuild](apps/api/app/services/rollups/rebuilder.rb)
 
 ### 10.2 PostgreSQL adapter
 
-`PostgresStore::EventsRepository` writes to the `events` table and exposes `write_event` + `fetch_events`.
+`PostgresStore::EventsRepository` writes the validated envelope to `events`. The event UUID is the primary key, and duplicate writes compare the stored fingerprint. `fetch_events` scopes by workspace and day and supports subscriber, content, and event-type filters. [PostgreSQL repository](apps/api/app/services/postgres_store/events_repository.rb)
 
 ### 10.3 Cassandra adapter
 
-`CassandraStore::EventsRepository` writes to the `events_by_day` table defined in `docker/cassandra/init.cql`.
+`CassandraStore::EventsRepository` reserves the fingerprint in `event_envelopes_by_id` using `IF NOT EXISTS`, then writes the envelope to `events_v2_by_day`. Repeating the same envelope can complete an interrupted write. The original `events_by_day` table remains in the initialization CQL for the earlier schema. [Cassandra repository](apps/api/app/services/cassandra_store/events_repository.rb) · [Initialization CQL](docker/cassandra/init.cql)
 
-```sql
-CREATE TABLE IF NOT EXISTS app.events_by_day (
-  day date,
-  user_id uuid, -- workspace id
-  ts timestamp,
-  event_id uuid,
-  event_type text,
-  payload text,
-  PRIMARY KEY ((day, user_id), ts, event_id)
-) WITH CLUSTERING ORDER BY (ts DESC);
-```
+| Active table | Partition key | Clustering columns |
+| --- | --- | --- |
+| `event_envelopes_by_id` | `workspace_id` | `event_id` |
+| `events_v2_by_day` | `day`, `workspace_id` | `occurred_at` (descending), `event_id` |
 
 ---
 
@@ -1152,7 +1169,7 @@ Production artifacts must remain within the enforced guardrails:
 - Platform controls require an explicit platform operator. Public capture records expose structured settings. Signed tracking and local mail fixtures derive ownership from sent recipients.
 - Segment text, JSON location, date, and tag rules are covered against PostgreSQL and must remain free of request-controlled SQL identifiers.
 - Media keys are constrained to generated UUIDs and safe extensions. Brakeman permits two documented media path findings by fingerprint. New warnings fail the gate.
-- See the [README dependency compatibility decisions](README.md#dependency-compatibility-decisions) for the tested toolchain and the peer and deployment constraints.
+- See the [README tech stack](README.md#tech-stack) for the pinned toolchain and dependency sources.
 
 The public-content regression specifically covers:
 
