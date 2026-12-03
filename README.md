@@ -1,4 +1,4 @@
-# Kit Growth
+<h1 align="center">Kit Growth</h1>
 
 <p align="center">
   <img src="https://img.shields.io/badge/Next.js_16.5.0-000000?style=for-the-badge&amp;logo=nextdotjs&amp;logoColor=white" alt="Next.js 16.5.0" />
