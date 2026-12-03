@@ -1,6 +1,6 @@
 # Activation experiment vertical slice
 
-Status: Phase 5 implementation complete locally on 2026-07-03 and included in the production Vercel release on 2026-07-04.
+The activation experiment uses product milestones for conversion attribution and requires a platform operator for global writes. The original slice shipped in the July 4, 2026 demo. [Current release evidence](deployment-runbook.md#local-release-evidence)
 
 ## Product hypothesis
 
@@ -30,33 +30,31 @@ The first 64 bits of the SHA-256 digest select a basis-point bucket. Variant wei
 
 ### Assignment versus exposure
 
-Assignment and exposure are separate operations and separate registered events:
-
-- `experiment_assigned` proves allocation;
-- `experiment_exposed` proves the relevant surface rendered;
-- `capture_published` records the primary outcome after exposure.
+The allocator records `experiment_assigned` when it assigns a workspace. The Dashboard records `experiment_exposed` after the relevant surface renders. Product publication records `capture_published`, which the readout attributes to an exposure when the timestamps qualify.
 
 Exposure uses a compare-and-set update on `exposed_at`. Retried or concurrent calls reuse a deterministic event ID and produce one logical exposure. Control assignments are exposed even though the treatment component is absent; otherwise the comparison denominator would be biased.
 
 ### Kill switch
 
-`FeatureFlags::Evaluator` fails closed when the flag is missing, disabled, or killed. Activating `kill_switch` immediately makes both assignment rendering and new exposure recording inactive. Existing immutable assignments remain available for analysis. Only workspace owners/admins can change the flag in this prototype.
+`FeatureFlags::Evaluator` denies activation when the flag is missing, disabled, or killed. After an operator activates `kill_switch`, assignment responses mark the treatment inactive and the API stops recording new exposures. The Dashboard picks up the state the next time it reads the assignment. Existing immutable assignments remain available for analysis. Set `PLATFORM_OPERATOR_USER_IDS` on Rails to a comma-separated list of immutable user UUIDs for global flag and experiment writes. The default empty list denies every global write. Operators still authenticate and supply a workspace they belong to. Workspace membership continues to authorize assignment and exposure for that workspace.
 
 ### Conversion and readout
 
-Publishing a form or landing page records `capture_published` only when the workspace has an exposed assignment and the action is inside 24 hours of eligibility. Product publication and event persistence share a PostgreSQL transaction, so a projection failure rolls publication back. Retrying an already published capture does not duplicate the conversion.
+With the certified PostgreSQL adapter, default and explicit workspace creation record `workspace_created`. The first transition of each form or landing page into published state records a canonical `capture_published` product event, including when a capture is created or updated as published. Workspace provisioning and capture publication each commit their milestone in the associated product transaction. Retries reuse stable event IDs.
 
-Readouts include assignments, exposures, unique converted workspace units, conversion rate, and descriptive treatment lift. They are cached for at most 15 minutes and invalidated by a newer assignment, exposure, or experiment event. A readout is:
+The activation readout selects the workspace's earliest recorded capture publication and counts it once if it occurred at or after exposure and within the 24-hour eligibility window. Ending an experiment closes recruitment. Observations continue for existing exposures until each eligibility window closes. The readout also accepts legacy experiment-tagged capture events. Eligibility requires recorded history, so older workspaces can show a data-limited state.
+
+Readouts include assignments, all exposures, mature exposures, pending exposures, unique converted workspace units, conversion rate, and descriptive treatment lift. Only mature exposures enter the rate and sample floor. An unchanged result can be cached for up to 15 minutes. Changes in window maturity or observed evidence produce a fresh result. Status definitions follow.
 
 - `insufficient_evidence` until every variant reaches the minimum exposure floor;
-- `directional` after the floor while the experiment is running;
-- `decision_ready` only after the floor and explicit experiment completion.
+- `directional` after the floor while recruitment or observation continues.
+- `decision_ready` after the floor, explicit experiment completion, and closure of every exposure’s window.
 
 Every readout states that it is descriptive and does not claim statistical significance. The public demo adds the stronger limitation that its results are simulated.
 
 ## Authenticated API
 
-All routes require a bearer token plus a workspace membership header:
+All routes require a bearer token and membership in the workspace identified by `X-Workspace-ID`.
 
 | Method  | Route                             | Purpose                                                   |
 | ------- | --------------------------------- | --------------------------------------------------------- |
@@ -65,10 +63,10 @@ All routes require a bearer token plus a workspace membership header:
 | `POST`  | `/v1/experiments/:key/assignment` | Get or create the workspace's stable assignment           |
 | `POST`  | `/v1/experiments/:key/exposure`   | Record rendering for an assignment owned by the workspace |
 | `GET`   | `/v1/experiments/:key/readout`    | Get a fresh or safely cached aggregate readout            |
-| `PATCH` | `/v1/experiments/:key`            | Admin-only allocation/sample/window update                |
-| `POST`  | `/v1/experiments/:key/lifecycle`  | Admin-only lifecycle transition                           |
+| `PATCH` | `/v1/experiments/:key`            | Platform operator allocation/sample/window update        |
+| `POST`  | `/v1/experiments/:key/lifecycle`  | Platform operator lifecycle transition                    |
 | `GET`   | `/v1/feature_flags/:key`          | Inspect effective flag state                              |
-| `PATCH` | `/v1/feature_flags/:key`          | Admin-only enable/kill operation                          |
+| `PATCH` | `/v1/feature_flags/:key`          | Platform operator enable/kill operation                    |
 
 Cross-workspace assignment IDs are rejected by scoped lookup. The browser client sends the existing opaque bearer token and now fetches the API dashboard client-side, avoiding an unauthenticated server-render request.
 
@@ -77,12 +75,12 @@ Cross-workspace assignment IDs are rejected by scoped lookup. The browser client
 Start and seed the complete stack:
 
 ```bash
-COMPOSE_PROFILES=full make up-d
+CORS_ORIGINS=http://localhost:3000,http://127.0.0.1:3201 make up-d
 make wait
 make seed
 ```
 
-Run the focused Phase 5 loop after every experiment change:
+Run the focused checks after an experiment change.
 
 ```bash
 make experiment-check
@@ -98,7 +96,7 @@ make validate-actions
 git diff --check
 ```
 
-Where a policy-compatible browser is available, also run:
+Run the local browser checks with Chromium installed.
 
 ```bash
 make e2e-api
@@ -107,7 +105,7 @@ make a11y
 make visual
 ```
 
-The component treatment, progress semantics, browser-local exposure, and early readout are covered by Vitest. After explicit user authorization, the local Playwright matrix also passed on desktop Chromium and Pixel 7 emulation; those definitions remain part of CI and the final public-preview audit.
+Vitest covers the treatment, progress semantics, browser-local exposure, and early readout. Playwright covers the current candidate on desktop Chromium and emulated Pixel 7. [Verification and release gates](deployment-runbook.md)
 
 ## Required test coverage
 
@@ -122,21 +120,22 @@ The focused suite proves:
 - both control and treatment API behavior;
 - missing, disabled, and killed flags fail closed;
 - internal, missing, previously converted, and expired eligibility states;
-- only exposed conversions inside the 24-hour window count;
-- publish/event transaction rollback and retry idempotency;
+- the first observed publication counts once when exposure and the 24-hour window qualify;
+- canonical creation and publication milestones, publication transaction rollback, and retry idempotency;
 - insufficient-evidence and directional readout states;
-- owner/admin mutation enforcement;
+- platform-operator authorization for global writes and workspace scoping for assignments;
 - browser-local reset and exposure idempotency;
 - accessible treatment progress and readout rendering.
 
-## Verification evidence — 2026-07-03
+## Original verification on July 3, 2026
 
 - `make experiment-check`: 56 API contract examples and 4 focused web tests passed.
 - Full Rails suite: 89 examples passed.
 - Full web component/service suite: 8 tests passed.
-- Next.js type generation/typecheck, lint error gate, and production build passed; the accepted baseline remains 159 warnings and zero errors.
-- Authenticated live Docker proof selected a treatment unit, recorded one exposure, published one form, attributed one conversion, returned `insufficient_evidence`, activated the kill switch, and observed `active: false`.
-- Live proof output:
+- Next.js type generation, type checking, the lint error gate, and the production build passed in the original run.
+- An authenticated local Docker run selected a treatment unit, recorded one exposure, published one form, attributed one conversion, returned `insufficient_evidence`, activated the kill switch, and observed `active: false`.
+
+The local run produced this evidence.
 
 ```json
 {
@@ -153,7 +152,6 @@ The focused suite proves:
 
 ## Known limits before a real launch
 
-- The experiment operator route currently trusts workspace owner/admin status; a real global experiment console needs a distinct internal operator role.
-- Readouts are descriptive, not a substitute for a statistical decision framework.
-- The production credentialed web runtime still needs the planned same-origin BFF or secure HttpOnly cookie before internet exposure. The final public demo has no credentials.
-- Cassandra remains fail-closed for live experiment assignment even though its event repository contract has parity; operational rebuild and monitoring certification are still required.
+- Readouts describe observed conversion and lift. A live decision framework needs its own statistical criteria.
+- The credentialed Rails runtime is local. Public deployment serves the browser-local demo.
+- PostgreSQL is the certified assignment and milestone store. Cassandra assignment and operational certification remain a separate phase.

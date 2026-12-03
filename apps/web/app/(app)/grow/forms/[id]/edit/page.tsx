@@ -10,8 +10,18 @@ type FormEditorPageProps = {
   }>;
 };
 
-export default async function FormEditorPage({ params, searchParams }: FormEditorPageProps) {
+export default async function FormEditorPage({
+  params,
+  searchParams,
+}: FormEditorPageProps) {
   const { id } = await params;
   const { template, format } = await searchParams;
-  return <FormEditorShell draftId={id} templateId={template} displayMode={format} />;
+  return (
+    <FormEditorShell
+      key={id}
+      draftId={id}
+      templateId={template}
+      displayMode={format}
+    />
+  );
 }

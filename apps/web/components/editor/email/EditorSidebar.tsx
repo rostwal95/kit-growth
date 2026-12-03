@@ -10,8 +10,10 @@ import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { Button } from "@/components/ui/button";
 import { FONT_FAMILIES } from "@/lib/fonts";
+import { cn } from "@/lib/utils";
 
 type EditorSidebarProps = {
+  className?: string;
   editor?: Editor | null;
   backgroundColor?: string;
   onBackgroundColorChange?: (color: string) => void;
@@ -49,6 +51,7 @@ const buildStyle = (radius: number, align: "left" | "center" | "right") => {
 };
 
 export default function EditorSidebar({
+  className,
   editor,
   backgroundColor,
   onBackgroundColorChange,
@@ -156,7 +159,12 @@ export default function EditorSidebar({
   };
 
   return (
-    <div className="w-80 border-l border-border bg-surface h-full flex flex-col">
+    <div
+      className={cn(
+        "flex h-full w-80 flex-col border-l border-border bg-surface",
+        className,
+      )}
+    >
       <div className="p-4 border-b border-border">
         <h3 className="font-semibold text-sm">Email Settings</h3>
       </div>

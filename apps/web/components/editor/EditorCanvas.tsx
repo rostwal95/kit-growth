@@ -957,9 +957,6 @@ export default function EditorCanvas({
 
   return (
     <div className="rounded-2xl border border-border p-6" style={previewStyle}>
-      {resolvedStyles.customCss ? (
-        <style dangerouslySetInnerHTML={{ __html: resolvedStyles.customCss }} />
-      ) : null}
       <div className="flex items-center justify-between text-xs text-text-muted">
         <span>Canvas</span>
         <span>1200px</span>

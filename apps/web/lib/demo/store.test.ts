@@ -6,6 +6,7 @@ import {
   getDemoState,
   recordDemoExperimentExposure,
   resetDemoState,
+  updateDemoState,
 } from "@/lib/demo/store";
 
 describe("demo store", () => {
@@ -30,6 +31,32 @@ describe("demo store", () => {
 
     expect(state.schemaVersion).toBe(7);
     expect(state.dashboard.workspace.name).toBe("The Sunday Dispatch");
+  });
+
+  it("normalizes the old seeded thumbnail without resetting visitor templates", async () => {
+    const legacyPoster = "/onboarding/video-preview.png";
+    await updateDemoState((state) => ({
+      ...state,
+      templates: state.templates
+        .map((template) => ({ ...template, thumbnail_url: legacyPoster }))
+        .concat({
+          id: "custom-template",
+          type: "form",
+          name: "Visitor draft template",
+          thumbnail_url: legacyPoster,
+          created_at: state.updatedAt,
+        }),
+    }));
+
+    const state = await getDemoState();
+    expect(
+      state.templates.find((template) => template.id === "demo-form-inline")
+        ?.thumbnail_url,
+    ).toBeNull();
+    expect(
+      state.templates.find((template) => template.id === "custom-template")
+        ?.thumbnail_url,
+    ).toBe(legacyPoster);
   });
 
   it("records one idempotent browser-local experiment exposure", async () => {

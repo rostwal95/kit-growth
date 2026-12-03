@@ -1,5 +1,4 @@
 import { FONT_FAMILIES } from "@/lib/fonts";
-export type DraftType = "landing" | "form" | "broadcast";
 
 export type IncentiveSettings = {
   enabled: boolean;
@@ -151,23 +150,6 @@ export type FormField = {
   selection?: "single" | "multi";
 };
 
-export type Draft = {
-  id: string;
-  type: DraftType;
-  templateId?: string;
-  name: string;
-  blocks: string[];
-  settings: PageSettings;
-  createdAt: string;
-  updatedAt: string;
-};
-
-type DraftInput = {
-  type?: DraftType;
-  templateId?: string;
-  name?: string;
-};
-
 export const defaultIncentiveSettings: IncentiveSettings = {
   enabled: true,
   subject: "Important: confirm your subscription",
@@ -183,7 +165,6 @@ export const defaultIncentiveSettings: IncentiveSettings = {
   },
   fromAddress: "Kit <hello@kit.com>",
   redirectType: "url",
-  redirectUrl: "https://app.kit.com/confirm-subscription",
   autoConfirm: false,
 };
 
@@ -239,114 +220,3 @@ export const mergePageSettings = (
       }
     : undefined,
 });
-
-const defaultBlocks: Record<DraftType, string[]> = {
-  landing: [
-    "hero",
-    "text",
-    "features",
-    "image",
-    "gallery",
-    "testimonials",
-    "form",
-  ],
-  form: ["hero", "text", "form"],
-  broadcast: ["text"],
-};
-
-const store =
-  (globalThis as { __kitDraftStore?: Map<string, Draft> }).__kitDraftStore ??
-  new Map<string, Draft>();
-
-if (!(globalThis as { __kitDraftStore?: Map<string, Draft> }).__kitDraftStore) {
-  (globalThis as { __kitDraftStore?: Map<string, Draft> }).__kitDraftStore =
-    store;
-}
-
-const normalizeDraftType = (value?: string): DraftType => {
-  if (value === "form") {
-    return "form";
-  }
-  if (value === "broadcast") {
-    return "broadcast";
-  }
-  return "landing";
-};
-
-export const createDraft = (input: DraftInput): Draft => {
-  const type = normalizeDraftType(input.type);
-  const now = new Date().toISOString();
-  const name =
-    input.name ??
-    (type === "form"
-      ? "Untitled form"
-      : type === "broadcast"
-        ? "Untitled broadcast"
-        : "Untitled landing page");
-
-  const blocks = defaultBlocks[type];
-
-  const draft: Draft = {
-    id: globalThis.crypto.randomUUID(),
-    type,
-    templateId: input.templateId,
-    name,
-    blocks: [...blocks],
-    settings: defaultSettings,
-    createdAt: now,
-    updatedAt: now,
-  };
-
-  store.set(draft.id, draft);
-  return draft;
-};
-
-export const getDraft = (id: string): Draft | undefined => store.get(id);
-
-export const updateDraft = (id: string, patch: Partial<Draft>) => {
-  const draft = store.get(id);
-  if (!draft) {
-    return undefined;
-  }
-  const next = { ...draft, ...patch, updatedAt: new Date().toISOString() };
-  store.set(id, next);
-  return next;
-};
-
-export const upsertDraft = (
-  id: string,
-  patch: Partial<Draft> & { type?: DraftType },
-) => {
-  const existing = store.get(id);
-  if (existing) {
-    return updateDraft(id, patch);
-  }
-
-  const type = normalizeDraftType(patch.type);
-  const now = new Date().toISOString();
-  const name =
-    patch.name ??
-    (type === "form"
-      ? "Untitled form"
-      : type === "broadcast"
-        ? "Untitled broadcast"
-        : "Untitled landing page");
-  const blocks = patch.blocks ?? defaultBlocks[type];
-  const settings = patch.settings ?? defaultSettings;
-
-  const draft: Draft = {
-    id,
-    type,
-    templateId: patch.templateId,
-    name,
-    blocks: [...blocks],
-    settings,
-    createdAt: now,
-    updatedAt: now,
-  };
-  store.set(id, draft);
-  return draft;
-};
-
-export const coerceDraftType = (value?: string): DraftType =>
-  normalizeDraftType(value);

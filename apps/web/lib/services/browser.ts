@@ -1,4 +1,4 @@
-import { api } from "@/lib/api";
+import { api, broadcastSendKey } from "@/lib/api";
 import {
   getDemoState,
   recordDemoExperimentExposure,
@@ -29,6 +29,10 @@ import type {
 } from "@/lib/services/contracts";
 import { createFakeExternalServices } from "@/lib/services/fakes";
 import { buildDemoCommandCenter } from "@/lib/demo/growth";
+import { DEMO_BROADCAST_SUMMARY, DEMO_LATEST_BROADCAST_PERFORMANCE } from "@/lib/demo/broadcasts";
+import { demoSegmentMatches, demoSubscriberTags } from "@/lib/demo/broadcastAudience";
+import { demoBroadcastSchedule, hasDueDemoBroadcast, processDueDemoBroadcasts } from "@/lib/demo/broadcastDelivery";
+import { BroadcastReviewChangedError, demoBroadcastReview } from "@/lib/demo/broadcastReview";
 import type { DemoState } from "@/lib/demo/seed";
 import type {
   CreatorProfileData,
@@ -48,15 +52,28 @@ const apiDashboardRepository: DashboardRepository = {
   getDashboard: () => api.getDashboard(),
 };
 
+const demoBroadcastReviews = new Map<string, { revision: string; fingerprint: string }>();
+
 const demoSessionRepository: DemoSessionRepository = {
   getState: getDemoState,
-  reset: resetDemoState,
+  reset() {
+    demoBroadcastReviews.clear();
+    return resetDemoState();
+  },
 };
 
 const demoDashboardRepository: DashboardRepository = {
   async getDashboard() {
     const state = await demoSessionRepository.getState();
-    return state.dashboard;
+    const captures = [...state.forms, ...state.landingPages];
+    return {
+      ...state.dashboard,
+      activation: {
+        capture_created: captures.length > 0,
+        capture_published: captures.some((capture) => capture.status === "published"),
+        history_available: true,
+      },
+    };
   },
 };
 
@@ -175,40 +192,71 @@ const demoTemplateRepository: TemplateRepository = {
 
 const apiBroadcastRepository: BroadcastRepository = {
   list: () => api.getBroadcasts(),
+  getSummary: () => api.getBroadcastSummary(),
+  getLatestPerformance: () => api.getLatestBroadcastPerformance(),
   get: (id) => api.getBroadcast(id),
   create: (input) => api.createBroadcast(input),
   update: (id, input) => api.updateBroadcast(id, input),
   delete: (id) => api.deleteBroadcast(id),
+  review: (id, audience) => api.reviewBroadcast(id, audience),
   send: (id, input) => api.sendBroadcast(id, input),
 };
 
+async function getDemoBroadcastState(): Promise<DemoState> {
+  const state = await demoSessionRepository.getState();
+  const now = Date.now();
+  return hasDueDemoBroadcast(state, now)
+    ? updateDemoState((stored) => processDueDemoBroadcasts(stored, now))
+    : state;
+}
+
 const demoBroadcastRepository: BroadcastRepository = {
   async list() {
-    return (await demoSessionRepository.getState()).broadcasts;
+    return (await getDemoBroadcastState()).broadcasts;
+  },
+  async getSummary() {
+    return DEMO_BROADCAST_SUMMARY;
+  },
+  async getLatestPerformance() {
+    const latest = (await getDemoBroadcastState()).broadcasts
+      .filter((item) => item.id.startsWith("demo-broadcast-local-") && item.status === "sent")
+      .sort((left, right) => Date.parse(right.sent_at ?? "") - Date.parse(left.sent_at ?? ""))[0];
+    return latest ? {
+      id: latest.id,
+      subject: latest.subject,
+      sent_at: latest.sent_at,
+      delivered: latest.metrics?.sent_count ?? 0,
+      opened: 0,
+      clicked: 0,
+      unsubscribed: 0,
+    } : DEMO_LATEST_BROADCAST_PERFORMANCE;
   },
   async get(id) {
-    const broadcast = (await demoSessionRepository.getState()).broadcasts.find(
+    const broadcast = (await getDemoBroadcastState()).broadcasts.find(
       (item) => item.id === id,
     );
     if (!broadcast) throw new Error("Broadcast not found");
     return broadcast;
   },
   async create(input) {
+    if ((input.status && input.status !== "draft") || input.scheduled_for || input.sent_at) {
+      throw new Error("Use the broadcast approval action to send or schedule a message.");
+    }
     let created: Broadcast | null = null;
     await updateDemoState((state) => {
       const timestamp = nextDemoTimestamp(state);
       created = {
-        id: `demo-broadcast-local-${state.broadcasts.length + 1}`,
+        id: `demo-broadcast-local-${crypto.randomUUID()}`,
         workspace_id: "demo-workspace",
         name: input.name,
         subject: input.subject,
         preview_text: input.preview_text ?? null,
         from_name: input.from_name ?? "Alex Morgan",
         from_email: input.from_email ?? "alex@example.test",
-        status: input.status ?? "draft",
+        status: "draft",
         document: input.document ?? { type: "doc", content: [] },
-        scheduled_for: input.scheduled_for ?? null,
-        sent_at: input.sent_at ?? null,
+        scheduled_for: null,
+        sent_at: null,
         created_at: timestamp,
         updated_at: timestamp,
       };
@@ -221,15 +269,35 @@ const demoBroadcastRepository: BroadcastRepository = {
     return created!;
   },
   async update(id, input) {
+    const { status, scheduled_for, sent_at, ...editableFields } = input;
+    if ((status && status !== "draft") || scheduled_for || sent_at) {
+      throw new Error("Use the broadcast approval action to send or schedule a message.");
+    }
     let updated: Broadcast | null = null;
-    await updateDemoState((state) => {
+    await updateDemoState((stored) => {
+      const state = processDueDemoBroadcasts(stored, Date.now());
       const current = state.broadcasts.find((item) => item.id === id);
       if (!current) throw new Error("Broadcast not found");
+      const cancelling = current.status === "scheduled" && status === "draft" &&
+        Object.keys(editableFields).length === 0;
+      if (current.status !== "draft" && !cancelling) {
+        throw new Error("Cancel the schedule before editing a broadcast.");
+      }
+      const schedules = { ...state.broadcastSchedules };
+      delete schedules[id];
       const timestamp = nextDemoTimestamp(state);
-      updated = { ...current, ...input, id, updated_at: timestamp };
+      updated = {
+        ...current,
+        ...editableFields,
+        status: "draft",
+        scheduled_for: null,
+        updated_at: timestamp,
+        ...(cancelling ? { audience: undefined } : {}),
+      };
       return {
         ...state,
         updatedAt: timestamp,
+        broadcastSchedules: schedules,
         broadcasts: state.broadcasts.map((item) =>
           item.id === id ? updated! : item,
         ),
@@ -238,28 +306,100 @@ const demoBroadcastRepository: BroadcastRepository = {
     return updated!;
   },
   async delete(id) {
-    await updateDemoState((state) => ({
-      ...state,
-      updatedAt: nextDemoTimestamp(state),
-      broadcasts: state.broadcasts.filter((item) => item.id !== id),
-    }));
-  },
-  async send(id) {
-    const state = await demoSessionRepository.getState();
-    const totalRecipients = state.subscribers.filter(
-      (subscriber) => subscriber.status === "active",
-    ).length;
-    await this.update(id, {
-      status: "sent",
-      sent_at: nextDemoTimestamp(state),
+    await updateDemoState((stored) => {
+      const state = processDueDemoBroadcasts(stored, Date.now());
+      const broadcast = state.broadcasts.find((item) => item.id === id);
+      if (broadcast && broadcast.status !== "draft") {
+        throw new Error("Only drafts can be deleted.");
+      }
+      return {
+        ...state,
+        updatedAt: nextDemoTimestamp(state),
+        broadcasts: state.broadcasts.filter((item) => item.id !== id),
+      };
     });
-    return {
-      data: {
-        broadcast_id: id,
-        send_batch_id: `demo-send-${id}`,
-        total_recipients: totalRecipients,
-      },
-    };
+  },
+  async review(id, audience) {
+    const snapshot = demoBroadcastReview(await getDemoBroadcastState(), id, audience);
+    const previous = demoBroadcastReviews.get(id);
+    if (previous?.fingerprint === snapshot.fingerprint) {
+      return { ...snapshot.review, revision: previous.revision };
+    }
+    const revision = crypto.randomUUID();
+    demoBroadcastReviews.delete(id);
+    demoBroadcastReviews.set(id, { revision, fingerprint: snapshot.fingerprint });
+    const oldest = demoBroadcastReviews.keys().next().value;
+    if (demoBroadcastReviews.size > 8 && oldest) demoBroadcastReviews.delete(oldest);
+    return { ...snapshot.review, revision };
+  },
+  async send(id, { audience, reviewRevision, scheduledFor, idempotencyKey = broadcastSendKey(id, audience, reviewRevision, scheduledFor) }) {
+    if (!idempotencyKey.trim()) throw new Error("Idempotency key is required.");
+    const now = Date.now();
+    const runAt = scheduledFor === undefined ? null : Date.parse(scheduledFor);
+    if (runAt !== null && (!Number.isFinite(runAt) || !/(?:Z|[+-]\d{2}:\d{2})$/.test(scheduledFor ?? ""))) {
+      throw new Error("Choose a valid send time with a time zone.");
+    }
+    const schedule = runAt === null ? null : new Date(runAt).toISOString();
+    const key = `key:${idempotencyKey.trim()}`;
+    const fingerprint = broadcastSendKey(id, audience, reviewRevision, schedule ?? undefined);
+    const updated = await updateDemoState((stored) => {
+      const state = processDueDemoBroadcasts(stored, now);
+      const previous = state.broadcastSends?.[key];
+      if (previous) {
+        if (previous.fingerprint !== fingerprint) {
+          throw new Error("Idempotency key was used for a different request.");
+        }
+        return state;
+      }
+
+      if (runAt !== null && runAt <= now) throw new Error("Choose a future send time.");
+      const snapshot = demoBroadcastReview(state, id, audience);
+      const approved = demoBroadcastReviews.get(id);
+      if (!reviewRevision) throw new Error("Review the broadcast and audience before sending.");
+      if (approved?.revision !== reviewRevision || approved.fingerprint !== snapshot.fingerprint) {
+        throw new BroadcastReviewChangedError();
+      }
+      const { broadcast, review, selected } = snapshot;
+      const totalRecipients = selected.recipients.length;
+      if (!totalRecipients) throw new Error("No active subscribers to send to.");
+
+      const timestamp = nextDemoTimestamp(state);
+      return {
+        ...state,
+        updatedAt: timestamp,
+        ...(schedule ? {
+          broadcastSchedules: {
+            ...state.broadcastSchedules,
+            [id]: demoBroadcastSchedule(broadcast, schedule, selected.recipients, review.html),
+          },
+        } : {}),
+        broadcasts: state.broadcasts.map((item) => item.id === id ? {
+          ...item,
+          status: schedule ? "scheduled" : "sent",
+          scheduled_for: schedule,
+          sent_at: schedule ? null : timestamp,
+          updated_at: timestamp,
+          rendered_html: schedule ? null : review.html,
+          audience: selected.audience,
+          metrics: { ...item.metrics, sent_count: schedule ? 0 : totalRecipients },
+        } : item),
+        broadcastSends: {
+          ...state.broadcastSends,
+          [key]: {
+            fingerprint,
+            result: {
+              data: {
+                broadcast_id: id,
+                send_batch_id: schedule ? `demo-send-${crypto.randomUUID()}` : `demo-send-${id}`,
+                total_recipients: totalRecipients,
+                ...(schedule ? { scheduled_for: schedule } : {}),
+              },
+            },
+          },
+        },
+      };
+    });
+    return updated.broadcastSends![key].result;
   },
 };
 
@@ -330,7 +470,7 @@ const demoSequenceRepository: SequenceRepository = {
 
 const apiIntegrationRepository: IntegrationRepository = {
   list: () => api.getIntegrations(),
-  connect: (provider, input) => api.connectIntegration(provider, input),
+  connect: (provider) => api.connectIntegration(provider),
   delete: (id) => api.deleteIntegration(id),
 };
 
@@ -446,15 +586,17 @@ const demoAudienceOrganizationRepository: AudienceOrganizationRepository = {
     return created!;
   },
   async listSegments() {
-    return (await demoSessionRepository.getState()).segments;
+    const state = await demoSessionRepository.getState();
+    return state.segments.map((segment) => ({
+      ...segment,
+      estimated_count: state.subscribers.filter(demoSegmentMatches(state, segment.rules)).length,
+    }));
   },
   async createSegment(input) {
     let created: Segment | null = null;
     await updateDemoState((state) => {
       const timestamp = nextDemoTimestamp(state);
-      const estimatedCount = Math.round(
-        state.subscribers.length / (input.rules.children.length + 2),
-      );
+      const estimatedCount = state.subscribers.filter(demoSegmentMatches(state, input.rules)).length;
       created = {
         id: `demo-segment-local-${state.segments.length + 1}`,
         workspace_id: "demo-workspace",
@@ -475,9 +617,7 @@ const demoAudienceOrganizationRepository: AudienceOrganizationRepository = {
   async previewSegmentRules(rules) {
     const state = await demoSessionRepository.getState();
     return {
-      estimated_count: Math.round(
-        state.subscribers.length / (rules.children.length + 2),
-      ),
+      estimated_count: state.subscribers.filter(demoSegmentMatches(state, rules)).length,
     };
   },
 };
@@ -659,7 +799,7 @@ const demoGrowthContentRepository: GrowthContentRepository = {
     await updateDemoState((state) => {
       const timestamp = nextDemoTimestamp(state);
       created = {
-        id: `demo-form-local-${state.forms.length + 1}`,
+        id: `demo-form-local-${crypto.randomUUID()}`,
         workspace_id: state.dashboard.workspace.id,
         name: input.name,
         status: input.status ?? "draft",
@@ -747,17 +887,9 @@ const demoGrowthContentRepository: GrowthContentRepository = {
     }));
   },
   async submitForm(id, input) {
-    const state = await demoSessionRepository.getState();
-    if (!state.forms.some((form) => form.id === id)) {
-      throw new Error("Form not found");
-    }
-    const name = [input.first_name, input.last_name].filter(Boolean).join(" ");
-    const subscriber = await demoSubscriberRepository.create({
-      email: input.email,
-      name: name || undefined,
-    });
+    const subscriber = await recordDemoCaptureSignup("form", id, input);
     return {
-      id: `demo-submission-${subscriber.id}`,
+      id: `demo-submission-${id}-${subscriber.id}`,
       form_id: id,
       subscriber_id: subscriber.id,
     };
@@ -767,7 +899,7 @@ const demoGrowthContentRepository: GrowthContentRepository = {
     await updateDemoState((state) => {
       const timestamp = nextDemoTimestamp(state);
       created = {
-        id: `demo-page-local-${state.landingPages.length + 1}`,
+        id: `demo-page-local-${crypto.randomUUID()}`,
         workspace_id: state.dashboard.workspace.id,
         name: input.name,
         status: input.status ?? "draft",
@@ -856,17 +988,9 @@ const demoGrowthContentRepository: GrowthContentRepository = {
     }));
   },
   async submitLandingPage(id, input) {
-    const state = await demoSessionRepository.getState();
-    if (!state.landingPages.some((page) => page.id === id)) {
-      throw new Error("Landing page not found");
-    }
-    const name = [input.first_name, input.last_name].filter(Boolean).join(" ");
-    const subscriber = await demoSubscriberRepository.create({
-      email: input.email,
-      name: name || undefined,
-    });
+    const subscriber = await recordDemoCaptureSignup("landing_page", id, input);
     return {
-      id: `demo-submission-${subscriber.id}`,
+      id: `demo-submission-${id}-${subscriber.id}`,
       landing_page_id: id,
       subscriber_id: subscriber.id,
     };
@@ -907,6 +1031,7 @@ const apiSubscriberRepository: SubscriberRepository = {
       per_page: input.perPage,
       created_from: input.createdFrom,
       created_to: input.createdTo,
+      never_engaged: input.neverEngaged,
     }),
   getAnalytics: (input = {}) => api.getSubscriberAnalytics(input),
   getTags: (id) => api.getSubscriberTags(id),
@@ -1052,6 +1177,7 @@ const filterDemoSubscribers = (
 
   return state.subscribers.filter((subscriber) => {
     if (input?.status && subscriber.status !== input.status) return false;
+    if (input?.neverEngaged && (subscriber.last_opened_at || subscriber.last_clicked_at)) return false;
     if (
       query &&
       ![subscriber.email, subscriber.name, subscriber.signup_source]
@@ -1134,6 +1260,26 @@ const createDemoSubscriber = (
   };
 };
 
+const recordDemoCaptureSignup = async (
+  kind: "form" | "landing_page",
+  id: string,
+  input: { email: string; first_name?: string; last_name?: string },
+) => {
+  const email = input.email.trim().toLowerCase();
+  if (!email || !email.includes("@")) throw new Error("A valid email is required.");
+  const state = await updateDemoState((current) => {
+    const records = kind === "form" ? current.forms : current.landingPages;
+    const capture = records.find((record) => record.id === id && record.status === "published");
+    if (!capture) throw new Error("Publish this capture before submitting a test signup.");
+    if (current.subscribers.some((subscriber) => subscriber.email === email)) return current;
+
+    const name = [input.first_name, input.last_name].filter(Boolean).join(" ");
+    const subscriber = { ...createDemoSubscriber(current, { email, name }), signup_source: capture.name };
+    return addDemoSubscriber(current, subscriber);
+  });
+  return state.subscribers.find((subscriber) => subscriber.email === email)!;
+};
+
 const demoSubscriberRepository: SubscriberRepository = {
   async get(id) {
     const subscriber = (
@@ -1183,12 +1329,9 @@ const demoSubscriberRepository: SubscriberRepository = {
   },
   async getTags(id) {
     const state = await demoSessionRepository.getState();
-    if (!state.subscribers.some((subscriber) => subscriber.id === id)) {
-      throw new Error("Subscriber not found");
-    }
-    const numericId = Number.parseInt(id.split("-").at(-1) ?? "1", 10) || 1;
-    return state.tags
-      .slice(0, numericId % 3 === 0 ? 1 : 2)
+    const subscriber = state.subscribers.find((item) => item.id === id);
+    if (!subscriber) throw new Error("Subscriber not found");
+    return demoSubscriberTags(state, subscriber)
       .map(({ id: tagId, name, color }) => ({ id: tagId, name, color }));
   },
   async getSegments(id) {

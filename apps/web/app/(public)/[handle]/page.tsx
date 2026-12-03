@@ -1,7 +1,8 @@
 import Image from "next/image";
 import { notFound } from "next/navigation";
-import ProfileViewTracker from "@/components/profile/ProfileViewTracker";
 import { resolvePublicCreatorProfile } from "@/lib/publicContent";
+import { publicImage, publicLink } from "@/lib/publicContentUrls";
+import { isDemoRuntime } from "@/lib/runtime";
 
 type PublicCreatorProfileProps = {
   params: Promise<{
@@ -16,7 +17,6 @@ type CreatorProfileDesign = {
   buttonTextColor?: string;
   headingFont?: string;
   bodyFont?: string;
-  customCss?: string;
 };
 
 type CreatorProfileLink = {
@@ -55,15 +55,20 @@ export default async function PublicCreatorProfilePage({
   const profile = data.profile as CreatorProfile;
   const design = profile.design ?? {};
   const links = Array.isArray(profile.links)
-    ? profile.links.filter(isCreatorProfileLink)
+    ? profile.links.filter(isCreatorProfileLink).flatMap((link) => {
+        const url = publicLink(link.url);
+        return url ? [{ ...link, url }] : [];
+      })
     : [];
   const accentColor = design.accentColor || "#111111";
   const backgroundColor = design.backgroundColor || "#f3f4f8";
   const buttonTextColor = design.buttonTextColor || "#FFFFFF";
   const displayName =
     profile.displayName || profile.display_name || data.name || "Creator";
-  const avatarUrl = profile.avatarUrl || profile.avatar_url || "";
-  const workspaceId = data.workspace_id ?? "";
+  const avatarUrl = publicImage(
+    profile.avatarUrl || profile.avatar_url,
+    isDemoRuntime(),
+  );
 
   return (
     <div
@@ -74,13 +79,6 @@ export default async function PublicCreatorProfilePage({
         fontFamily: design.bodyFont || undefined,
       }}
     >
-      {design.customCss ? (
-        <style dangerouslySetInnerHTML={{ __html: design.customCss }} />
-      ) : null}
-      <ProfileViewTracker
-        workspaceId={workspaceId}
-        handle={data.handle || handle}
-      />
       <div className="mx-auto max-w-3xl rounded-2xl bg-white px-8 py-12 shadow-sm">
         <div className="flex flex-col items-center text-center">
           <div className="h-24 w-24 overflow-hidden rounded-full bg-surface-muted ring-4 ring-white shadow-sm">

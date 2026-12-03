@@ -21,6 +21,10 @@ Rails.application.routes.draw do
     get "kit/subscribers", to: "kit#subscribers"
     get "kit/broadcasts", to: "kit#broadcasts"
     get "kit/endpoints", to: "kit#endpoints"
+    get "welcome_sequence_health", to: "welcome_sequence_health#show"
+    post "welcome_sequence_health", to: "welcome_sequence_health#create"
+    get "purchase_to_tag_health", to: "welcome_sequence_health#show", defaults: { workflow_key: "purchase-to-tag-health" }
+    post "purchase_to_tag_health", to: "welcome_sequence_health#create", defaults: { workflow_key: "purchase-to-tag-health" }
     resources :metric_contracts, only: :index
     resources :experiments, param: :key, only: %i[index show update] do
       member do
@@ -44,9 +48,14 @@ Rails.application.routes.draw do
     end
     resources :events, only: %i[index create]
     get "pixel.gif", to: "events#pixel"
+    get "broadcast_click", to: "broadcast_clicks#show"
+    get "unsubscribe", to: "broadcast_unsubscribes#show"
+    post "unsubscribe", to: "broadcast_unsubscribes#create"
     post "webhooks/mailpit", to: "mail_webhooks#mailpit"
     post "webhooks/mailhog", to: "mail_webhooks#mailhog"
+    post "webhooks/sendgrid", to: "sendgrid_events#create"
     resources :broadcasts do
+      post :review, on: :member
       post :send, on: :member, action: :send_broadcast
     end
     resources :subscribers do
@@ -72,6 +81,8 @@ Rails.application.routes.draw do
     patch "creator_profile", to: "creator_profiles#update"
     get "creator_profile/reports", to: "creator_profiles#reports"
     get "public/creator_profiles/:handle", to: "creator_profiles#public_show"
+    get "public/subscribers/confirm", to: "capture_confirmations#show"
+    post "public/subscribers/confirm", to: "capture_confirmations#create"
     get "public/landing_pages/:slug", to: "landing_pages#public_show"
     get "public/forms/:id", to: "forms#public_show"
     get "grow/content", to: "grow_content#index"

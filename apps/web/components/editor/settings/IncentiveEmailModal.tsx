@@ -9,19 +9,47 @@ import {
   AlignCenter,
   AlignRight,
   AlignJustify,
-  Type,
-  Droplet,
   Link as LinkIcon,
   Zap,
 } from "lucide-react";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { useState, useEffect, useRef, useMemo } from "react";
+import {
+  useState,
+  useEffect,
+  useRef,
+  useMemo,
+  useCallback,
+  useId,
+} from "react";
 import {
   defaultIncentiveSettings,
   type IncentiveSettings,
 } from "@/lib/draftStore";
 import { getStoredUserEmail, getStoredUserName } from "@/lib/api";
+import { sanitizeIncentiveEmailHtml } from "@/lib/incentiveEmailHtml";
+import { publicLink } from "@/lib/publicContentUrls";
+
+const FOOTER = "<p>It's good to have you!</p>";
+const FORMAT_GROUPS = [
+  [
+    { label: "Bold", command: "bold", Icon: Bold },
+    { label: "Italic", command: "italic", Icon: Italic },
+    { label: "Underline", command: "underline", Icon: Underline },
+    { label: "Strikethrough", command: "strikethrough", Icon: Strikethrough },
+  ],
+  [
+    { label: "Align left", command: "justifyLeft", Icon: AlignLeft },
+    { label: "Align center", command: "justifyCenter", Icon: AlignCenter },
+    { label: "Align right", command: "justifyRight", Icon: AlignRight },
+    { label: "Justify", command: "justifyFull", Icon: AlignJustify },
+  ],
+];
 
 type IncentiveEmailModalProps = {
   open: boolean;
@@ -39,6 +67,20 @@ export default function IncentiveEmailModal({
   const [localSettings, setLocalSettings] =
     useState<IncentiveSettings>(settings);
   const editorRef = useRef<HTMLDivElement>(null);
+  const fieldId = useId();
+  const editorBody = typeof settings.body === "string" ? settings.body : "";
+  const setEditor = useCallback(
+    (node: HTMLDivElement | null) => {
+      editorRef.current = node;
+      if (node) {
+        const body = editorBody.endsWith(FOOTER)
+          ? editorBody.slice(0, -FOOTER.length)
+          : editorBody;
+        node.innerHTML = sanitizeIncentiveEmailHtml(body);
+      }
+    },
+    [editorBody],
+  );
   const storedName = getStoredUserName();
   const storedEmail = getStoredUserEmail();
 
@@ -72,14 +114,12 @@ export default function IncentiveEmailModal({
   }, [open, userFromAddress]);
 
   const handleSave = () => {
-    let currentBody = localSettings.body;
-    if (editorRef.current) {
-      currentBody =
-        editorRef.current.innerHTML + "<p>It's good to have you!</p>";
-    }
+    const body = editorRef.current
+      ? `${sanitizeIncentiveEmailHtml(editorRef.current.innerHTML)}${FOOTER}`
+      : sanitizeIncentiveEmailHtml(editorBody);
     onSettingsChange({
       ...localSettings,
-      body: currentBody,
+      body,
     });
     onOpenChange(false);
   };
@@ -99,24 +139,31 @@ export default function IncentiveEmailModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex flex-col max-w-[90vw] w-full max-w-6xl h-[85vh] p-0 gap-0 overflow-hidden bg-surface-muted sm:max-w-6xl">
+      <DialogContent className="flex h-[85dvh] w-[calc(100%-2rem)] max-w-6xl flex-col gap-0 overflow-hidden bg-surface-muted p-0 motion-reduce:animate-none sm:max-w-6xl">
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 bg-surface border-b border-border shrink-0">
           <DialogTitle className="text-lg font-semibold text-text">
             Incentive email
           </DialogTitle>
+          <DialogDescription className="sr-only">
+            Customize the confirmation email for this capture.
+          </DialogDescription>
         </div>
 
-        <div className="flex flex-1 overflow-hidden min-h-0">
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto md:flex-row md:overflow-hidden">
           {/* Main Content - Editor */}
-          <div className="flex-1 p-8 overflow-y-auto">
+          <div className="min-w-0 flex-1 p-4 sm:p-8 md:overflow-y-auto">
             <div className="max-w-3xl mx-auto space-y-6">
               {/* Subject Line */}
               <div className="space-y-2">
-                <label className="text-xs font-bold text-text-muted uppercase tracking-wider">
+                <label
+                  htmlFor={`${fieldId}-subject`}
+                  className="text-xs font-bold text-text-muted uppercase tracking-wider"
+                >
                   Subject line
                 </label>
                 <input
+                  id={`${fieldId}-subject`}
                   type="text"
                   value={localSettings.subject}
                   onChange={(e) =>
@@ -133,96 +180,39 @@ export default function IncentiveEmailModal({
               <div className="bg-surface rounded-lg border border-border shadow-sm min-h-[500px] flex flex-col">
                 {/* Toolbar */}
                 <div className="flex items-center gap-1 p-2 border-b border-border flex-wrap">
-                  <div className="flex items-center border-r border-border pr-2 mr-2 gap-1">
-                    <button className="p-1.5 text-text-muted hover:bg-surface-muted rounded">
-                      <Type className="w-4 h-4" />
-                    </button>
-                    <button className="p-1.5 text-text-muted hover:bg-surface-muted rounded">
-                      <Droplet className="w-4 h-4" />
-                    </button>
-                  </div>
-                  <div className="flex items-center border-r border-border pr-2 mr-2 gap-1">
-                    <button
-                      className="p-1.5 text-text-muted hover:bg-surface-muted rounded"
-                      onMouseDown={(e) => {
-                        e.preventDefault();
-                        document.execCommand("bold");
-                      }}
+                  {FORMAT_GROUPS.map((group) => (
+                    <div
+                      key={group[0].command}
+                      className="flex items-center border-r border-border pr-2 mr-2 gap-1"
                     >
-                      <Bold className="w-4 h-4" />
-                    </button>
-                    <button
-                      className="p-1.5 text-text-muted hover:bg-surface-muted rounded"
-                      onMouseDown={(e) => {
-                        e.preventDefault();
-                        document.execCommand("italic");
-                      }}
-                    >
-                      <Italic className="w-4 h-4" />
-                    </button>
-                    <button
-                      className="p-1.5 text-text-muted hover:bg-surface-muted rounded"
-                      onMouseDown={(e) => {
-                        e.preventDefault();
-                        document.execCommand("underline");
-                      }}
-                    >
-                      <Underline className="w-4 h-4" />
-                    </button>
-                    <button
-                      className="p-1.5 text-text-muted hover:bg-surface-muted rounded"
-                      onMouseDown={(e) => {
-                        e.preventDefault();
-                        document.execCommand("strikethrough");
-                      }}
-                    >
-                      <Strikethrough className="w-4 h-4" />
-                    </button>
-                  </div>
-                  <div className="flex items-center border-r border-border pr-2 mr-2 gap-1">
-                    <button
-                      className="p-1.5 text-text-muted hover:bg-surface-muted rounded"
-                      onMouseDown={(e) => {
-                        e.preventDefault();
-                        document.execCommand("justifyLeft");
-                      }}
-                    >
-                      <AlignLeft className="w-4 h-4" />
-                    </button>
-                    <button
-                      className="p-1.5 text-text-muted hover:bg-surface-muted rounded"
-                      onMouseDown={(e) => {
-                        e.preventDefault();
-                        document.execCommand("justifyCenter");
-                      }}
-                    >
-                      <AlignCenter className="w-4 h-4" />
-                    </button>
-                    <button
-                      className="p-1.5 text-text-muted hover:bg-surface-muted rounded"
-                      onMouseDown={(e) => {
-                        e.preventDefault();
-                        document.execCommand("justifyRight");
-                      }}
-                    >
-                      <AlignRight className="w-4 h-4" />
-                    </button>
-                    <button
-                      className="p-1.5 text-text-muted hover:bg-surface-muted rounded"
-                      onMouseDown={(e) => {
-                        e.preventDefault();
-                        document.execCommand("justifyFull");
-                      }}
-                    >
-                      <AlignJustify className="w-4 h-4" />
-                    </button>
-                  </div>
+                      {group.map(({ label, command, Icon }) => (
+                        <button
+                          key={command}
+                          type="button"
+                          aria-label={label}
+                          className="p-1.5 text-text-muted hover:bg-surface-muted rounded"
+                          onMouseDown={(event) => event.preventDefault()}
+                          onClick={() => {
+                            editorRef.current?.focus();
+                            document.execCommand(command);
+                          }}
+                        >
+                          <Icon className="w-4 h-4" />
+                        </button>
+                      ))}
+                    </div>
+                  ))}
                   <button
+                    type="button"
+                    aria-label="Insert link"
                     className="p-1.5 text-text-muted hover:bg-surface-muted rounded"
-                    onMouseDown={(e) => {
-                      e.preventDefault();
-                      const url = prompt("Enter URL:");
-                      if (url) document.execCommand("createLink", false, url);
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => {
+                      const url = publicLink(window.prompt("Enter a link URL"));
+                      if (url) {
+                        editorRef.current?.focus();
+                        document.execCommand("createLink", false, url);
+                      }
                     }}
                   >
                     <LinkIcon className="w-4 h-4" />
@@ -230,31 +220,37 @@ export default function IncentiveEmailModal({
                 </div>
 
                 {/* Editor Body */}
-                <div className="p-8 flex-1 font-sans text-text leading-relaxed">
+                <div className="flex-1 p-4 font-sans leading-relaxed text-text sm:p-8">
                   <div
-                    ref={editorRef}
+                    ref={setEditor}
                     className="outline-none focus:ring-2 focus:ring-brand/20 rounded p-1 -m-1"
                     contentEditable
-                    suppressContentEditableWarning
-                    dangerouslySetInnerHTML={{
-                      __html: localSettings.body.split(
-                        "<p>It's good to have you!</p>",
-                      )[0],
-                    }}
-                    onBlur={() => {
-                      if (editorRef.current) {
-                        setLocalSettings((prev) => ({
-                          ...prev,
-                          body:
-                            editorRef.current!.innerHTML +
-                            "<p>It's good to have you!</p>",
-                        }));
+                    role="textbox"
+                    aria-label="Email body"
+                    aria-multiline="true"
+                    onPaste={(event) => {
+                      event.preventDefault();
+                      const html = event.clipboardData.getData("text/html");
+                      if (html) {
+                        document.execCommand(
+                          "insertHTML",
+                          false,
+                          sanitizeIncentiveEmailHtml(html),
+                        );
+                      } else {
+                        document.execCommand(
+                          "insertText",
+                          false,
+                          event.clipboardData.getData("text/plain"),
+                        );
                       }
                     }}
+                    onDragOver={(event) => event.preventDefault()}
+                    onDrop={(event) => event.preventDefault()}
                   />
 
                   <div className="my-6">
-                    <button
+                    <span
                       style={{
                         backgroundColor: localSettings.button.backgroundColor,
                         color: localSettings.button.textColor,
@@ -283,10 +279,10 @@ export default function IncentiveEmailModal({
                               ? "16px"
                               : "18px",
                       }}
-                      className="font-medium transition-opacity hover:opacity-90"
+                      className="inline-block text-center font-medium"
                     >
                       {localSettings.button.text}
-                    </button>
+                    </span>
                   </div>
 
                   <p className="mb-8">It&apos;s good to have you!</p>
@@ -321,14 +317,18 @@ export default function IncentiveEmailModal({
           </div>
 
           {/* Right Sidebar - Settings */}
-          <div className="w-80 bg-surface border-l border-border flex flex-col overflow-y-auto">
+          <div className="flex w-full shrink-0 flex-col border-t border-border bg-surface md:w-80 md:overflow-y-auto md:border-t-0 md:border-l">
             <div className="p-6 space-y-8">
               {/* From Address */}
               <div className="space-y-2">
-                <label className="text-xs font-bold text-text-muted uppercase tracking-wider">
+                <label
+                  htmlFor={`${fieldId}-from`}
+                  className="text-xs font-bold text-text-muted uppercase tracking-wider"
+                >
                   From address
                 </label>
                 <select
+                  id={`${fieldId}-from`}
                   className="w-full px-3 py-2 bg-surface border border-border rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-brand"
                   value={localSettings.fromAddress}
                   onChange={(e) =>
@@ -357,9 +357,15 @@ export default function IncentiveEmailModal({
                 <div className="p-4 space-y-6">
                   {/* URL */}
                   <div className="space-y-2">
-                    <label className="text-xs font-medium text-text">URL</label>
+                    <label
+                      htmlFor={`${fieldId}-button-url`}
+                      className="text-xs font-medium text-text"
+                    >
+                      URL
+                    </label>
                     <div className="relative">
                       <input
+                        id={`${fieldId}-button-url`}
                         type="text"
                         value={localSettings.button.url}
                         onChange={(e) => updateButton("url", e.target.value)}
@@ -375,11 +381,15 @@ export default function IncentiveEmailModal({
                   {/* Colors */}
                   <div className="grid grid-cols-2 gap-4">
                     <div className="space-y-2">
-                      <label className="text-xs font-medium text-text">
+                      <label
+                        htmlFor={`${fieldId}-background-color`}
+                        className="text-xs font-medium text-text"
+                      >
                         Background color
                       </label>
                       <div className="flex items-center gap-2 border border-border rounded-md p-1">
                         <input
+                          id={`${fieldId}-background-color`}
                           type="color"
                           value={localSettings.button.backgroundColor}
                           onChange={(e) =>
@@ -393,11 +403,15 @@ export default function IncentiveEmailModal({
                       </div>
                     </div>
                     <div className="space-y-2">
-                      <label className="text-xs font-medium text-text">
+                      <label
+                        htmlFor={`${fieldId}-text-color`}
+                        className="text-xs font-medium text-text"
+                      >
                         Text color
                       </label>
                       <div className="flex items-center gap-2 border border-border rounded-md p-1">
                         <input
+                          id={`${fieldId}-text-color`}
                           type="color"
                           value={localSettings.button.textColor}
                           onChange={(e) =>

@@ -60,6 +60,7 @@ RSpec.describe "Kit V4 fixture API", type: :request do
     expect(response).to have_http_status(:too_many_requests)
     expect(response.parsed_body.fetch("errors")).to eq(["Kit rate limit reached"])
     expect(response.parsed_body.dig("meta", "attempts")).to eq(3)
+    expect(response.parsed_body.dig("meta", "retry_after")).to be_nil
   end
 
   it "rejects malformed fixture payloads and invalid cursors safely" do

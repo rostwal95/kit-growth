@@ -20,9 +20,10 @@ test.describe("credential-free demo", () => {
   }) => {
     await page.goto("/");
 
+    await expect(page).toHaveTitle("Kit Growth");
     await expect(
       page.getByRole("heading", {
-        name: /turn creator momentum into measurable growth/i,
+        name: "See where creator workflows break.",
       }),
     ).toBeVisible();
     await expect(page.getByRole("link", { name: "Log in" })).toBeVisible();
@@ -97,9 +98,7 @@ test.describe("credential-free demo", () => {
       .getByRole("button", { name: "Confirm your subscription" })
       .click();
     await expect(
-      page.getByText(
-        "Success! Now check your email to confirm your subscription.",
-      ),
+      page.getByText("Test signup saved in this browser. No email was sent."),
     ).toBeVisible();
   });
 
@@ -178,7 +177,9 @@ test.describe("credential-free demo", () => {
     await expect(page.getByText("Clean inline signup")).toBeVisible();
     await page.getByRole("button", { name: "Choose", exact: true }).click();
 
-    await expect(page).toHaveURL(/\/grow\/forms\/demo-form-local-\d+\/edit/);
+    await expect(page).toHaveURL(
+      /\/grow\/forms\/demo-form-local-[0-9a-f-]+\/edit/,
+    );
     await expect(page.getByText("Failed to load form templates")).toHaveCount(
       0,
     );
@@ -331,11 +332,19 @@ test.describe("credential-free demo", () => {
   test("@a11y keeps the form settings workflow free of serious issues", async ({
     page,
   }) => {
-    await page.goto("/grow/forms/demo-form-1/edit");
+    await page.goto("/grow/forms/demo-form-activation/edit");
     const settingsButton = page.getByRole("button", { name: "Settings" });
     await settingsButton.focus();
     await page.keyboard.press("Enter");
-    await expect(page.getByRole("dialog")).toBeVisible();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    await dialog.evaluate(async (element) => {
+      await Promise.allSettled(
+        element
+          .getAnimations({ subtree: true })
+          .map((animation) => animation.finished),
+      );
+    });
 
     const results = await new AxeBuilder({ page })
       .include('[role="dialog"]')

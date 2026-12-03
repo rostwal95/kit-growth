@@ -1,0 +1,72 @@
+{
+  "manifest_version": 3,
+  "contract": "kit-v4-rate-limit",
+  "reference": "https://developers.kit.com/api-reference/rate-limits",
+  "max_attempts": 3,
+  "fixtures": [
+    {
+      "id": "welcome-recovery",
+      "workflow": "Welcome Sequence Health",
+      "version": 1,
+      "name": "Enrollment lookup recovers after a rate limit",
+      "responses": [
+        { "status": 429, "headers": { "Content-Type": "text/plain" }, "body": "Retry later" },
+        { "available_after_seconds": 60, "status": 200, "headers": { "Content-Type": "application/json" }, "body": "{\"subscriber\":{\"id\":501}}" }
+      ],
+      "expected": {
+        "status": 200,
+        "attempts": 2,
+        "retry_delays_seconds": [60],
+        "steps": [
+          { "attempt": 1, "elapsed_seconds": 0, "status": 429 },
+          { "attempt": 2, "elapsed_seconds": 60, "status": 200 }
+        ],
+        "body": { "subscriber": { "id": 501 } }
+      }
+    },
+    {
+      "id": "welcome-exhausted",
+      "workflow": "Welcome Sequence Health",
+      "version": 2,
+      "name": "Persistent rate limit stops after three attempts",
+      "responses": [
+        { "status": 429, "headers": { "Content-Type": "text/plain" }, "body": "Retry later" },
+        { "status": 429, "headers": { "Content-Type": "text/plain" }, "body": "Retry later" },
+        { "status": 429, "headers": { "Content-Type": "text/plain" }, "body": "Retry later" }
+      ],
+      "expected": {
+        "status": 429,
+        "attempts": 3,
+        "retry_delays_seconds": [60, 120],
+        "steps": [
+          { "attempt": 1, "elapsed_seconds": 0, "status": 429 },
+          { "attempt": 2, "elapsed_seconds": 60, "status": 429 },
+          { "attempt": 3, "elapsed_seconds": 180, "status": 429 }
+        ],
+        "body": null
+      }
+    },
+    {
+      "id": "tag-handoff",
+      "workflow": "Tag-to-automation handoff",
+      "version": 1,
+      "name": "Subscriber tag response survives the same contract change",
+      "responses": [
+        { "status": 429, "headers": { "Content-Type": "text/plain; charset=utf-8" }, "body": "Retry later" },
+        { "available_after_seconds": 60, "status": 429, "headers": { "Content-Type": "text/plain" }, "body": "Retry later" },
+        { "available_after_seconds": 180, "status": 200, "headers": { "Content-Type": "application/json" }, "body": "{\"subscriber\":{\"id\":502},\"tag\":{\"id\":301}}" }
+      ],
+      "expected": {
+        "status": 200,
+        "attempts": 3,
+        "retry_delays_seconds": [60, 120],
+        "steps": [
+          { "attempt": 1, "elapsed_seconds": 0, "status": 429 },
+          { "attempt": 2, "elapsed_seconds": 60, "status": 429 },
+          { "attempt": 3, "elapsed_seconds": 180, "status": 200 }
+        ],
+        "body": { "subscriber": { "id": 502 }, "tag": { "id": 301 } }
+      }
+    }
+  ]
+}

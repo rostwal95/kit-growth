@@ -3,13 +3,15 @@ import { notFound } from "next/navigation";
 import LandingPagePreview from "@/components/editor/LandingPagePreview";
 import { extractBlockIdsFromDocument } from "@/lib/editorDocument";
 import { mergePageSettings, type PageSettings } from "@/lib/draftStore";
-import type { LandingPage } from "@/lib/api";
 import { resolvePublicLandingPage } from "@/lib/publicContent";
+import { publicImage } from "@/lib/publicContentUrls";
+import { isDemoRuntime } from "@/lib/runtime";
 
 type PublicLandingPageProps = {
   params: Promise<{
     slug: string;
   }>;
+  searchParams: Promise<{ view?: string | string[] }>;
 };
 
 export async function generateMetadata({
@@ -25,7 +27,8 @@ export async function generateMetadata({
   );
   const title = settings.seo.title || landingPage.name || "Landing Page";
   const description = settings.seo.description || "";
-  const images = settings.seo.image ? [{ url: settings.seo.image }] : undefined;
+  const image = publicImage(settings.seo.image, isDemoRuntime());
+  const images = image ? [{ url: image }] : undefined;
 
   return {
     title,
@@ -40,9 +43,10 @@ export async function generateMetadata({
 
 export default async function PublicLandingPage({
   params,
+  searchParams,
 }: PublicLandingPageProps) {
   const { slug } = await params;
-  const landingPage: LandingPage | null = await resolvePublicLandingPage(slug);
+  const landingPage = await resolvePublicLandingPage(slug);
 
   if (!landingPage) {
     notFound();
@@ -55,6 +59,10 @@ export default async function PublicLandingPage({
     ? settings.editor.blocks
     : extractBlockIdsFromDocument(landingPage.document);
   const resolvedBlocks = blockIds.length ? blockIds : ["hero", "text", "form"];
+  const showThankYou =
+    (await searchParams).view === "thank-you" &&
+    settings.general.successAction === "redirect_thank_you" &&
+    Boolean(settings.editor?.thankYouBlocks?.length);
 
   return (
     <div className="min-h-screen bg-bg">
@@ -64,6 +72,7 @@ export default async function PublicLandingPage({
         settings={settings}
         mode="public"
         landingPageId={landingPage.id}
+        showThankYouInitially={showThankYou}
       />
     </div>
   );

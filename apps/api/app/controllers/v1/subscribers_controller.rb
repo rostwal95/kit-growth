@@ -6,13 +6,18 @@ module V1
   class SubscribersController < BaseController
     DEFAULT_RANGE_DAYS = 30
     MAX_RANGE_DAYS = 365
+    MAX_BULK_IDS = 500
+    EXPORT_COLUMNS = ["Email", "First name", "Last name", "Status", "Created at"].freeze
+    ESCAPED_COLUMNS_HEADER = "Escaped cells"
+    FORMULA_PREFIX = /\A(?:[\u0000-\u0020]*[=+@-]|[\t\r\n])/
 
+    before_action :require_workspace_admin!, only: :destroy
     before_action :set_subscriber, only: %i[show update destroy]
 
     def index
       subscribers = filtered_subscribers(@workspace.subscribers)
       return if performed?
-      subscribers = subscribers.order(created_at: :desc)
+      subscribers = subscribers.order(created_at: :desc, id: :desc)
 
       total = subscribers.count
       pagination = pagination_params
@@ -41,11 +46,8 @@ module V1
         return render_error(code: "invalid_email", message: "Email is required", status: :bad_request)
       end
 
-      subscriber = @workspace.subscribers.find_or_initialize_by(email: email)
-      created = subscriber.new_record?
-      subscriber.assign_attributes(subscriber_params)
-
-      if subscriber.save
+      subscriber, created, saved = save_subscriber(email, subscriber_params)
+      if saved
         render json: {
           data: SubscriberSerializer.call(subscriber),
           meta: { created: created }
@@ -56,7 +58,7 @@ module V1
     end
 
     def update
-      if @subscriber.update(subscriber_params)
+      if @subscriber.save_contact(subscriber_params)
         render json: { data: SubscriberSerializer.call(@subscriber) }
       else
         render_validation_errors(@subscriber)
@@ -91,24 +93,29 @@ module V1
       subscribers = filtered_subscribers(@workspace.subscribers)
       return if performed?
 
-      subscribers = subscribers.order(created_at: :desc)
-
-      csv = CSV.generate(headers: true) do |rows|
-        rows << ["Email", "First name", "Last name", "Status", "Created at"]
-        subscribers.find_each do |subscriber|
-          rows << [
+      send_file_headers!(filename: "subscribers-#{Time.current.strftime('%Y%m%d')}.csv", type: "text/csv")
+      response.headers["Cache-Control"] = "private, no-store"
+      response.headers["X-Accel-Buffering"] = "no"
+      self.response_body = Enumerator.new do |stream|
+        stream << CSV.generate_line(EXPORT_COLUMNS + [ESCAPED_COLUMNS_HEADER])
+        subscribers.find_each(cursor: %i[created_at id], order: %i[desc desc]) do |subscriber|
+          cells = [
             subscriber.email,
             subscriber.first_name,
             subscriber.last_name,
             subscriber.status,
             subscriber.created_at&.iso8601
           ]
+          escaped = []
+          values = cells.each_with_index.map do |value, index|
+            next value unless value&.match?(FORMULA_PREFIX)
+
+            escaped << EXPORT_COLUMNS.fetch(index)
+            "'#{value}"
+          end
+          stream << CSV.generate_line(values + [escaped.join("|").presence])
         end
       end
-
-      send_data csv,
-                filename: "subscribers-#{Time.current.strftime('%Y%m%d')}.csv",
-                type: "text/csv"
     end
 
     def import
@@ -121,11 +128,8 @@ module V1
         email = normalize_email_from_row(row)
         next if email.blank?
 
-        subscriber = @workspace.subscribers.find_or_initialize_by(email: email)
-        created = subscriber.new_record?
-        subscriber.assign_attributes(import_attributes_from_row(row))
-
-        if subscriber.save
+        _, created, saved = save_subscriber(email, import_attributes_from_row(row))
+        if saved
           results[created ? :created : :updated] += 1
         else
           results[:invalid] += 1
@@ -137,7 +141,7 @@ module V1
 
     def bulk
       action_type = params[:bulk_action].presence || params[:action_type].presence
-      subscriber_ids = Array(params[:subscriber_ids] || params[:ids]).map(&:to_s).uniq
+      subscriber_ids = Array(params[:subscriber_ids] || params[:ids])
 
       if action_type.blank?
         return render_error(code: "missing_action", message: "bulk_action is required", status: :bad_request)
@@ -147,16 +151,41 @@ module V1
         return render_error(code: "missing_subscribers", message: "subscriber_ids are required", status: :bad_request)
       end
 
-      subscribers = @workspace.subscribers.where(id: subscriber_ids)
+      if subscriber_ids.length > MAX_BULK_IDS
+        return render_error(code: "too_many_subscribers", message: "Select no more than #{MAX_BULK_IDS} subscribers", status: :bad_request)
+      end
+
+      subscribers = @workspace.subscribers.where(id: subscriber_ids.map(&:to_s).uniq)
 
       case action_type
       when "unsubscribe"
-        updated = subscribers.update_all(status: "unsubscribed", updated_at: Time.current)
+        now = Time.current
+        updated = subscribers.where(status: %w[active pending_confirmation]).update_all(
+          status: "unsubscribed", unsubscribed_at: now, updated_at: now
+        )
         render json: { data: { updated: updated, action: action_type } }
       when "resubscribe"
-        updated = subscribers.update_all(status: "active", updated_at: Time.current)
+        require_workspace_admin!
+        return if performed?
+
+        updated = 0
+        subscribers.where(status: %w[unsubscribed pending_confirmation], complained_at: nil).find_each do |subscriber|
+          subscriber.with_lock do
+            next unless subscriber.unsubscribed? && subscriber.complained_at.nil?
+
+            subscriber.update!(
+              status: "pending_confirmation", confirmation_requested_at: nil,
+              confirmed_at: nil, confirmation_submission_id: nil
+            )
+            updated += 1
+          end
+          Captures::Consent.request_confirmation(subscriber) if subscriber.pending_confirmation?
+        end
         render json: { data: { updated: updated, action: action_type } }
       when "delete"
+        require_workspace_admin!
+        return if performed?
+
         deleted = subscribers.destroy_all.size
         render json: { data: { deleted: deleted, action: action_type } }
       when "tag"
@@ -182,6 +211,21 @@ module V1
 
     private
 
+    def save_subscriber(email, attributes)
+      scope = @workspace.subscribers
+      subscriber = scope.find_by(email: email)
+      unless subscriber
+        subscriber = scope.create_or_find_by!(email: email) do |record|
+          record.assign_attributes(attributes.except(:email, "email"))
+        end
+        return [subscriber, true, true] if subscriber.previously_new_record?
+      end
+
+      [subscriber, false, subscriber.save_contact(attributes)]
+    rescue ActiveRecord::RecordInvalid => error
+      [error.record, false, false]
+    end
+
     def set_subscriber
       @subscriber = @workspace.subscribers.find(params[:id])
     end
@@ -193,6 +237,10 @@ module V1
       scope = filter_by_created_at(scope)
       scope = filter_by_source(scope)
       return scope if performed?
+
+      if params[:never_engaged] == "true"
+        scope = scope.where(last_opened_at: nil, last_clicked_at: nil)
+      end
 
       scope
     end
@@ -286,23 +334,27 @@ module V1
       subscribers_scope = @workspace.subscribers
 
       new_by_day = count_by_day(subscribers_scope.where(created_at: range), "created_at")
-      unsub_by_day = count_by_day(subscribers_scope.where(status: "unsubscribed", updated_at: range), "updated_at")
-      bounced_by_day = count_by_day(subscribers_scope.where(status: "bounced", updated_at: range), "updated_at")
+      unsub_by_day = count_by_day(subscribers_scope.where(unsubscribed_at: range), "unsubscribed_at")
+      bounced_by_day = count_by_day(subscribers_scope.where(bounced_at: range), "bounced_at")
 
       events_scope = Event.where(workspace: @workspace, event_type: %w[email_open email_click], occurred_at: range)
-      opens_by_day = count_by_day(events_scope.where(event_type: "email_open"), "occurred_at")
-      clicks_by_day = count_by_day(events_scope.where(event_type: "email_click"), "occurred_at")
+      engagement_by_day = events_scope.group(date_column(events_scope, "occurred_at"), :event_type).count
+        .to_h { |(day, event_type), count| [[day.to_date, event_type], count] }
 
-      send_batches = BroadcastSendBatch.where(workspace: @workspace, created_at: range)
-      sent_by_day = sum_by_day(send_batches, "created_at", :sent_count)
-      failed_by_day = sum_by_day(send_batches, "created_at", :failed_count)
+      deliveries = BroadcastRecipient.joins(:send_batch)
+        .where(broadcast_send_batches: { workspace_id: @workspace.id })
+      sent_by_day = count_by_day(deliveries.where(status: "sent", delivered_at: range), "delivered_at")
+      failed_by_day = count_by_day(deliveries.where(status: "failed", delivery_started_at: range), "delivery_started_at")
 
       purchases_scope = @workspace.purchases.where(occurred_at: range)
-      purchases_by_day = count_by_day(purchases_scope, "occurred_at")
-      revenue_by_day = sum_by_day(purchases_scope, "occurred_at", :amount_cents)
-      refunds_scope = purchases_scope.where("amount_cents < 0")
-      refunds_total = refunds_scope.count
-      refunded_cents = refunds_scope.sum(:amount_cents).abs.to_i
+      purchase_day = date_column(purchases_scope, "occurred_at")
+      purchase_summaries = purchases_scope.group(purchase_day).pluck(
+        purchase_day,
+        Arel.sql("COUNT(*)"),
+        Arel.sql("SUM(amount_cents)"),
+        Arel.sql("COUNT(*) FILTER (WHERE amount_cents < 0)"),
+        Arel.sql("SUM(amount_cents) FILTER (WHERE amount_cents < 0)")
+      ).to_h { |day, *summary| [day.to_date, summary] }
 
       base_total = subscribers_scope.where("created_at < ?", start_date.beginning_of_day).count
       running_total = base_total
@@ -312,6 +364,7 @@ module V1
         unsubscribes = unsub_by_day[day].to_i
         net_new = new_subs - unsubscribes
         running_total += new_subs
+        purchase_count, revenue = purchase_summaries[day]
 
         {
           day: day.iso8601,
@@ -319,38 +372,36 @@ module V1
           unsubscribes: unsubscribes,
           net_new: net_new,
           total_subscribers: running_total,
-          opens: opens_by_day[day].to_i,
-          clicks: clicks_by_day[day].to_i,
+          opens: engagement_by_day[[day, "email_open"]].to_i,
+          clicks: engagement_by_day[[day, "email_click"]].to_i,
           emails_sent: sent_by_day[day].to_i,
           failed: failed_by_day[day].to_i,
-          purchases: purchases_by_day[day].to_i,
-          revenue_cents: revenue_by_day[day].to_i,
+          purchases: purchase_count.to_i,
+          revenue_cents: revenue.to_i,
           bounces: bounced_by_day[day].to_i
         }
       end
 
-      status_counts = subscribers_scope.group(:status).count
+      status_summaries = subscribers_scope.group(:status).pluck(
+        :status,
+        Arel.sql("COUNT(*)"),
+        Arel.sql("COUNT(*) FILTER (WHERE last_opened_at IS NULL AND last_clicked_at IS NULL)"),
+        Arel.sql("COUNT(*) FILTER (WHERE status = 'unsubscribed' AND jsonb_exists(custom_fields, 'unsubscribe_reason'))")
+      )
+      status_counts = status_summaries.to_h { |status, count, _never, _survey| [status, count] }
       total_subscribers = status_counts.values.sum
 
-      opens_total = opens_by_day.values.sum
-      clicks_total = clicks_by_day.values.sum
+      opens_total = series.sum { |entry| entry[:opens] }
+      clicks_total = series.sum { |entry| entry[:clicks] }
       emails_sent_total = sent_by_day.values.sum
-      purchases_total = purchases_by_day.values.sum
-      revenue_total = revenue_by_day.values.sum
+      purchases_total = series.sum { |entry| entry[:purchases] }
+      revenue_total = series.sum { |entry| entry[:revenue_cents] }
       new_total = new_by_day.values.sum
       unsub_total = unsub_by_day.values.sum
 
-      engaged_subscribers = Event.where(
-        workspace: @workspace,
-        event_type: %w[email_open email_click],
-        occurred_at: range
-      ).distinct.count(:subscriber_id)
-
-      customers = purchases_scope.where.not(subscriber_id: nil).distinct.count(:subscriber_id)
-      never_engaged = subscribers_scope.where(last_opened_at: nil, last_clicked_at: nil).count
-      survey_responses = subscribers_scope.where(status: "unsubscribed")
-        .where("custom_fields ? :key", key: "unsubscribe_reason").count
-      avg_engagement = average_engagement_score
+      engaged_subscribers = events_scope.distinct.count(:subscriber_id)
+      customers = purchases_scope.distinct.count(:subscriber_id)
+      avg_engagement = Subscribers::EngagementScores.new(subscribers_scope, now: Time.current).average
 
       today = end_date
 
@@ -369,21 +420,21 @@ module V1
         unsubscribe_rate: rate(unsub_total, total_subscribers),
         engaged_subscribers: engaged_subscribers,
         customers: customers,
-        never_engaged: never_engaged,
+        never_engaged: status_summaries.sum { |_, _, never, _| never },
         average_engagement_score: avg_engagement,
         revenue_cents: revenue_total,
         purchases: purchases_total,
-        refunds: refunds_total,
-        refunded_cents: refunded_cents,
-        survey_responses: survey_responses,
+        refunds: purchase_summaries.values.sum { |_, _, count, _| count.to_i },
+        refunded_cents: purchase_summaries.values.sum { |_, _, _, amount| amount.to_i }.abs,
+        survey_responses: status_summaries.sum { |_, _, _, survey| survey },
         avg_order_value_cents: purchases_total.positive? ? (revenue_total.to_f / purchases_total).round : nil,
         revenue_per_subscriber_cents: total_subscribers.positive? ? (revenue_total.to_f / total_subscribers).round : nil,
         earliest_subscriber_at: subscribers_scope.order(created_at: :asc).limit(1).pick(:created_at)&.iso8601,
         today: {
           new_subscribers: new_by_day[today].to_i,
           unsubscribes: unsub_by_day[today].to_i,
-          revenue_cents: revenue_by_day[today].to_i,
-          purchases: purchases_by_day[today].to_i
+          revenue_cents: series.last.fetch(:revenue_cents),
+          purchases: series.last.fetch(:purchases)
         }
       }
 
@@ -391,17 +442,13 @@ module V1
     end
 
     def count_by_day(scope, column)
-      date_column = Arel::Nodes::NamedFunction.new("DATE", [scope.klass.arel_table[column]])
-      scope.group(date_column).count.each_with_object(Hash.new(0)) do |(day, count), acc|
+      scope.group(date_column(scope, column)).count.each_with_object(Hash.new(0)) do |(day, count), acc|
         acc[day.to_date] = count.to_i
       end
     end
 
-    def sum_by_day(scope, column, sum_column)
-      date_column = Arel::Nodes::NamedFunction.new("DATE", [scope.klass.arel_table[column]])
-      scope.group(date_column).sum(sum_column).each_with_object(Hash.new(0)) do |(day, total), acc|
-        acc[day.to_date] = total.to_i
-      end
+    def date_column(scope, column)
+      Arel::Nodes::NamedFunction.new("DATE", [scope.klass.arel_table[column]])
     end
 
     def subscriber_metrics(subscribers)
@@ -409,7 +456,7 @@ module V1
       return {} if ids.empty?
 
       sent_counts = BroadcastRecipient.joins(:send_batch)
-        .where(subscriber_id: ids, broadcast_send_batches: { workspace_id: @workspace.id })
+        .where(subscriber_id: ids, status: "sent", broadcast_send_batches: { workspace_id: @workspace.id })
         .group(:subscriber_id)
         .count
 
@@ -436,13 +483,31 @@ module V1
     def parse_import_rows
       if params[:file].present?
         content = params[:file].read.to_s
-        CSV.parse(content, headers: true)
-      elsif params[:subscribers].present?
-        Array(params[:subscribers]).map { |row| row.to_h }
+        CSV.parse(content, headers: true).map do |row|
+          fields = row.to_h
+          columns = fields.fetch(ESCAPED_COLUMNS_HEADER, "").to_s.split("|") & EXPORT_COLUMNS
+          columns.each do |column|
+            cell = fields[column]
+            next unless cell&.start_with?("'")
+
+            unescaped = cell.delete_prefix("'")
+            fields[column] = unescaped if unescaped.match?(FORMULA_PREFIX)
+          end
+          fields
+        end
+      elsif params[:subscribers].is_a?(Array)
+        params[:subscribers].filter_map do |row|
+          if row.is_a?(ActionController::Parameters)
+            row.permit(:email, :name, :first_name, :last_name, :status, "Email", "Name", "First name", "Last name").to_h
+          end
+        end
       else
         render_error(code: "missing_file", message: "file or subscribers payload required", status: :bad_request)
         []
       end
+    rescue CSV::MalformedCSVError
+      render_error(code: "invalid_csv", message: "The CSV file could not be read", status: :unprocessable_content)
+      []
     end
 
     def normalize_email_from_row(row)
@@ -484,30 +549,6 @@ module V1
       return render_error(code: "tag_not_found", message: "tag not found", status: :not_found) if tag.nil?
 
       tag
-    end
-
-    def average_engagement_score
-      now = Time.current
-      scores = Hash.new(0)
-
-      @workspace.subscribers.select(:id, :last_clicked_at, :last_opened_at).find_each do |subscriber|
-        scores[engagement_score(subscriber, now)] += 1
-      end
-
-      total = scores.values.sum
-      return nil if total.zero?
-
-      weighted = scores.sum { |score, count| score * count }
-      (weighted.to_f / total).round(2)
-    end
-
-    def engagement_score(subscriber, now)
-      return 5 if subscriber.last_clicked_at && subscriber.last_clicked_at >= now - 7.days
-      return 4 if subscriber.last_opened_at && subscriber.last_opened_at >= now - 7.days
-      return 3 if subscriber.last_opened_at && subscriber.last_opened_at >= now - 30.days
-      return 2 if subscriber.last_opened_at.present?
-
-      1
     end
 
     def rate(numerator, denominator)

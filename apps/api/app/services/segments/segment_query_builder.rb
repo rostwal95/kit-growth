@@ -5,13 +5,14 @@ module Segments
     TEXT_FIELDS = %w[email first_name last_name].freeze
     DATE_FIELDS = %w[created_at last_opened_at last_clicked_at].freeze
 
-    def self.call(scope:, workspace:, rules:)
-      new(scope: scope, workspace: workspace, rules: rules).call
+    def self.call(scope:, workspace:, rules:, strict: false)
+      new(scope: scope, workspace: workspace, rules: rules, strict: strict).call
     end
 
-    def initialize(scope:, workspace:, rules:)
+    def initialize(scope:, workspace:, rules:, strict: false)
       @scope = scope
       @workspace = workspace
+      @strict = strict
       @rules = normalize_rules(rules)
     end
 
@@ -20,22 +21,20 @@ module Segments
 
       op = @rules[:op]
       children = @rules[:children]
-      return @scope if children.empty?
+      return @strict ? @scope.none : @scope if children.empty?
 
       base_scope = @scope
-      base_scope = base_scope.left_joins(:subscriber_tags) if children.any? { |rule| rule[:field] == "tag" }
+      base_scope = base_scope.left_joins(:subscriber_tags) if !@strict && children.any? { |rule| rule[:field] == "tag" }
+
+      rule_scopes = children.map { |rule| scope_for_rule(base_scope, rule) }
+      return base_scope.none if @strict && rule_scopes.any?(&:nil?)
 
       if op == "or"
-        rule_scopes = children.filter_map { |rule| scope_for_rule(base_scope, rule) }
-        return base_scope.none if rule_scopes.empty?
-
-        rule_scopes.reduce { |memo, rel| memo.or(rel) }
+        rule_scopes.compact.reduce { |memo, rel| memo.or(rel) } || base_scope.none
+      elsif @strict
+        rule_scopes.reduce(base_scope, &:and)
       else
-        children.reduce(base_scope) do |memo, rule|
-          next memo unless (rule_scope = scope_for_rule(base_scope, rule))
-
-          memo.merge(rule_scope)
-        end
+        rule_scopes.compact.reduce(base_scope) { |memo, rel| memo.merge(rel) }
       end
     end
 
@@ -45,10 +44,11 @@ module Segments
       raw = rules.is_a?(ActionController::Parameters) ? rules.to_unsafe_h : rules
       return nil unless raw.is_a?(Hash)
 
-      {
-        op: (raw["op"] || raw[:op] || "and").to_s.downcase == "or" ? "or" : "and",
-        children: Array(raw["children"] || raw[:children]).map { |child| normalize_rule(child) }.compact
-      }
+      op = (raw["op"] || raw[:op] || "and").to_s.downcase
+      children = Array(raw["children"] || raw[:children] || raw["rules"] || raw[:rules]).map { |child| normalize_rule(child) }
+      return nil if @strict && (!%w[and or].include?(op) || children.any?(&:nil?))
+
+      { op: op == "or" ? "or" : "and", children: children.compact }
     end
 
     def normalize_rule(rule)
@@ -75,6 +75,8 @@ module Segments
       when *TEXT_FIELDS
         apply_text_rule(base_scope, subscribers[rule[:field]], rule[:operator], rule[:value])
       when "status"
+        return nil if @strict && rule[:operator] != "equals"
+
         apply_equality_rule(base_scope, subscribers[:status], rule[:value])
       when "tag"
         apply_tag_rule(base_scope, rule[:operator], rule[:value])
@@ -148,7 +150,11 @@ module Segments
 
       case operator
       when "in", "equals", "contains"
-        base_scope.where(subscriber_tags: { tag_id: tag_ids })
+        if @strict
+          base_scope.where(id: SubscriberTag.where(tag_id: tag_ids).select(:subscriber_id))
+        else
+          base_scope.where(subscriber_tags: { tag_id: tag_ids })
+        end
       else
         nil
       end

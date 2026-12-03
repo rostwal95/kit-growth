@@ -6,8 +6,10 @@ required_secrets=(
   VERCEL_TOKEN
   VERCEL_ORG_ID
   VERCEL_PROJECT_ID
-  VERCEL_AUTOMATION_BYPASS_SECRET
 )
+if [[ "${2:-}" != "--deploy-only" ]]; then
+  required_secrets+=(VERCEL_AUTOMATION_BYPASS_SECRET)
+fi
 missing_secrets=()
 
 for secret_name in "${required_secrets[@]}"; do

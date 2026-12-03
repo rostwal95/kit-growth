@@ -23,6 +23,7 @@ type ChecklistStep = {
   label: string;
   detail: string;
   complete: boolean;
+  href: string;
 };
 
 export default function ActivationChecklist({
@@ -30,8 +31,9 @@ export default function ActivationChecklist({
 }: {
   dashboard: DashboardData;
 }) {
-  const [experience, setExperience] =
-    useState<ActivationExperience | null>(null);
+  const [experience, setExperience] = useState<ActivationExperience | null>(
+    null,
+  );
   const [readout, setReadout] = useState<GrowthReadout | null>(null);
 
   useEffect(() => {
@@ -40,15 +42,8 @@ export default function ActivationChecklist({
 
     void repository
       .assign()
-      .then(async (assigned) => {
-        if (!mounted) return;
-        setExperience(assigned);
-        if (!assigned.active || !assigned.assignment) return;
-
-        await repository.recordExposure(assigned.assignment.id);
-        if (!mounted || !assigned.should_render_treatment) return;
-        const currentReadout = await repository.getReadout();
-        if (mounted) setReadout(currentReadout);
+      .then((assigned) => {
+        if (mounted) setExperience(assigned);
       })
       .catch(() => {
         // Experiment infrastructure must never block the baseline dashboard.
@@ -59,32 +54,68 @@ export default function ActivationChecklist({
     };
   }, []);
 
+  useEffect(() => {
+    const assignmentId = experience?.active
+      ? experience.assignment?.id
+      : undefined;
+    if (!assignmentId) return;
+    const repository = createBrowserAppServices().activationExperiment;
+    let active = true;
+    // This effect follows the commit of the assigned treatment or baseline.
+    const frame = window.requestAnimationFrame(() => {
+      void repository
+        .recordExposure(assignmentId)
+        .then(async (result) => {
+          if (!active || !result.active || !experience?.should_render_treatment)
+            return;
+          const value = await repository.getReadout();
+          if (active) setReadout(value);
+        })
+        .catch(() => {
+          /* The baseline dashboard remains available. */
+        });
+    });
+    return () => {
+      active = false;
+      window.cancelAnimationFrame(frame);
+    };
+  }, [experience]);
+
   const steps = useMemo<ChecklistStep[]>(() => {
-    const hasCapture = dashboard.top_content.length > 0;
-    const hasPublishedCapture = dashboard.top_content.some(
-      (item) => item.status === "published",
-    );
+    const hasCapture =
+      dashboard.activation?.capture_created ?? dashboard.top_content.length > 0;
+    const hasPublishedCapture =
+      dashboard.activation?.capture_published ??
+      dashboard.top_content.some((item) => item.status === "published");
     return [
       {
         label: "Shape your creator profile",
         detail: "Add a recognizable name so every signup feels intentional.",
         complete: Boolean(dashboard.workspace.profile_name),
+        href: "/grow/profile",
       },
       {
         label: "Create your first capture",
         detail: "Start with a focused form or landing page.",
         complete: hasCapture,
+        href: "/grow/new",
       },
       {
         label: "Publish and start learning",
         detail: "Put the capture live and measure the first 24 hours.",
         complete: hasPublishedCapture,
+        href: "/grow/forms",
       },
     ];
   }, [dashboard]);
 
   if (!experience?.should_render_treatment || !experience.assignment) {
-    return null;
+    return experience?.reason === "eligibility_event_missing" ? (
+      <p className="text-sm text-text-muted">
+        The workspace has limited activation history. A first-publish readout is
+        unavailable.
+      </p>
+    ) : null;
   }
 
   const completedCount = steps.filter((step) => step.complete).length;
@@ -142,8 +173,13 @@ export default function ActivationChecklist({
               />
             </div>
             <Button className="mt-5 gap-2 rounded-full px-5" asChild>
-              <Link href={allComplete ? "/dashboard/insights" : "/grow/forms/new"}>
-                {allComplete ? "Review what worked" : "Continue setup"}
+              <Link
+                href={
+                  steps.find((step) => !step.complete)?.href ??
+                  "/dashboard/insights"
+                }
+              >
+                {allComplete ? "View growth evidence" : "Continue setup"}
                 <ArrowRight className="h-4 w-4" />
               </Link>
             </Button>
@@ -183,6 +219,11 @@ export default function ActivationChecklist({
             ))}
           </ol>
 
+          {dashboard.activation?.history_available === false && (
+            <p className="p-3 text-xs text-slate-600">
+              Some historical milestones lack measurement events.
+            </p>
+          )}
           {readout ? (
             <div className="mt-3 rounded-xl border border-violet-100 bg-violet-50/70 p-3 text-xs text-violet-950">
               <div className="flex items-center gap-2 font-semibold">
@@ -190,7 +231,8 @@ export default function ActivationChecklist({
                 Early readout: {readout.status.replaceAll("_", " ")}
               </div>
               <p className="mt-1 leading-5 text-violet-800">
-                Primary metric: first capture published within {readout.results.attribution_window_hours} hours.
+                Primary metric: first capture published within{" "}
+                {readout.results.attribution_window_hours} hours.
               </p>
             </div>
           ) : null}

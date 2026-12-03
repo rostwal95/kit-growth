@@ -76,14 +76,12 @@ export default function IntegrationsGrid() {
     );
   }, [integrations]);
 
-  const handleConnect = async (apiKey: string) => {
+  const handleConnect = async () => {
     if (!selectedIntegration) return;
     setIsConnecting(true);
     try {
-      await repository.connect(selectedIntegration.id, {
-        credentials: apiKey ? { api_key: apiKey } : undefined,
-      });
-      toast.success(`${selectedIntegration.name} connected`);
+      await repository.connect(selectedIntegration.id);
+      toast.success(`${selectedIntegration.name} simulation connected`);
       await loadIntegrations();
       setSelectedIntegration(null);
     } catch {
@@ -135,7 +133,7 @@ export default function IntegrationsGrid() {
         integrationName={selectedIntegration?.name || ""}
         onConnect={handleConnect}
         isConnecting={isConnecting}
-        simulated={services.runtime === "demo"}
+        storageScope={services.runtime === "demo" ? "browser" : "workspace"}
       />
     </>
   );

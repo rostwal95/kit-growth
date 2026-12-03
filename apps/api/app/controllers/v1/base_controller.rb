@@ -7,6 +7,7 @@ module V1
 
     rescue_from ActionController::ParameterMissing, with: :render_parameter_missing
     rescue_from ActiveRecord::RecordNotFound, with: :render_not_found
+    rescue_from ActiveRecord::RecordNotUnique, with: :render_conflict
 
     private
 
@@ -33,6 +34,13 @@ module V1
       render_error(code: "workspace_admin_required", message: "Workspace admin access is required", status: :forbidden)
     end
 
+    def require_platform_operator!
+      operator_ids = ENV.fetch("PLATFORM_OPERATOR_USER_IDS", "").split(",").map(&:strip)
+      return if operator_ids.include?(@current_user.id.to_s)
+
+      render_error(code: "platform_operator_required", message: "Platform operator access is required", status: :forbidden)
+    end
+
     def render_error(code:, message:, status:)
       render json: { error: { code: code, message: message } }, status: status
     end
@@ -45,6 +53,10 @@ module V1
       render_error(code: "not_found", message: error.message, status: :not_found)
     end
 
+    def render_conflict
+      render_error(code: "conflicting_record", message: "A record with these values already exists", status: :conflict)
+    end
+
     def render_validation_errors(resource)
       render json: {
         error: {
@@ -52,7 +64,7 @@ module V1
           message: "Validation failed",
           details: resource.errors
         }
-      }, status: :unprocessable_entity
+      }, status: :unprocessable_content
     end
 
     def pagination_params

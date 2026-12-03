@@ -24,9 +24,13 @@ class MagicLinkToken < ApplicationRecord
   def self.consume(token)
     digest = Digest::SHA256.hexdigest(token.to_s)
     record = find_by(token_digest: digest, used_at: nil)
-    return nil if record.nil? || record.expires_at <= Time.current
 
-    record.update!(used_at: Time.current)
-    record
+    record&.with_lock do
+      now = Time.current
+      next if record.used_at? || record.expires_at <= now
+
+      record.update!(used_at: now)
+      record
+    end
   end
 end

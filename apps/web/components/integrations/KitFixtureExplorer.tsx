@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import type { ReactNode } from "react";
+import Link from "next/link";
 import type { LucideIcon } from "lucide-react";
 import {
   ArrowLeft,
@@ -104,7 +106,40 @@ const categories = [
   ...Array.from(new Set(appCatalog.map((app) => app.category))),
 ];
 
-export default function KitFixtureExplorer() {
+export default function KitFixtureExplorer({
+  featured,
+  walkthroughHref = "#reviewer-walkthrough",
+}: { featured?: ReactNode; walkthroughHref?: string | null } = {}) {
+  return (
+    <div className="space-y-8 pb-12">
+      <PageHeader
+        title="Apps & integrations"
+        subtitle="Connect the tools you already use to grow and run your creator business."
+        actions={
+          featured ? (
+            walkthroughHref && (
+              <Button asChild variant="outline">
+                <Link href={walkthroughHref}>Reviewer walkthrough</Link>
+              </Button>
+            )
+          ) : (
+            <Badge
+              variant="outline"
+              className="h-8 gap-1.5 border-success-border bg-success-soft px-3 text-success"
+            >
+              <CloudOff className="size-3.5" aria-hidden="true" />
+              Offline demo
+            </Badge>
+          )
+        }
+      />
+      {featured}
+      <KitFixtureCatalog />
+    </div>
+  );
+}
+
+function KitFixtureCatalog() {
   const [account, setAccount] = useState<KitAccount | null>(null);
   const [forms, setForms] = useState<KitPage<KitFormRecord> | null>(null);
   const [formCount, setFormCount] = useState<number | null>(null);
@@ -228,21 +263,7 @@ export default function KitFixtureExplorer() {
   }
 
   return (
-    <div className="space-y-8 pb-12">
-      <PageHeader
-        title="Apps & integrations"
-        subtitle="Connect the tools you already use to grow and run your creator business."
-        actions={
-          <Badge
-            variant="outline"
-            className="h-8 gap-1.5 border-success-border bg-success-soft px-3 text-success"
-          >
-            <CloudOff className="size-3.5" aria-hidden="true" />
-            Offline demo
-          </Badge>
-        }
-      />
-
+    <div className="space-y-8">
       <section
         className="grid border-y border-border sm:grid-cols-3"
         aria-label="Integration workspace summary"

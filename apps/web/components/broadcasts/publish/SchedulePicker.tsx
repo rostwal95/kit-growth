@@ -53,13 +53,13 @@ export default function SchedulePicker({
           <RadioGroupItem value="later" id="later" className="mt-1" />
           <div className="space-y-2">
             <Label htmlFor="later">Schedule for later</Label>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Popover>
                 <PopoverTrigger asChild>
                   <Button
                     variant={"outline"}
                     className={cn(
-                      "w-[240px] justify-start text-left font-normal",
+                      "w-full justify-start text-left font-normal sm:w-60",
                       !date && "text-muted-foreground",
                     )}
                   >
@@ -80,12 +80,16 @@ export default function SchedulePicker({
               <div className="flex items-center gap-2 rounded-md border border-border px-3 py-2">
                 <input
                   type="time"
+                  aria-label="Local send time"
                   className="bg-transparent text-sm focus:outline-none"
                   value={time}
                   onChange={(event) => onTimeChange(event.target.value)}
                 />
               </div>
             </div>
+            <p className="text-sm text-text-muted">
+              Times use your browser’s time zone.
+            </p>
           </div>
         </div>
       </RadioGroup>

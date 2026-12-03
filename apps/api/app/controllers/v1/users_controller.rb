@@ -16,12 +16,22 @@ module V1
 
     def create
       user = User.new(user_params)
-      if user.save
+      created = User.transaction do
+        next false unless user.save
+
         user.ensure_default_workspace!
+        true
+      end
+      if created
         render json: user_payload(user), status: :created
       else
-        render json: { errors: user.errors }, status: :unprocessable_entity
+        render json: { errors: user.errors }, status: :unprocessable_content
       end
+    rescue ActiveRecord::RecordNotUnique => error
+      raise unless PostgresStore::UniqueConstraint.violated?(error, "index_users_on_email")
+
+      user.errors.add(:email, :taken)
+      render json: { errors: user.errors }, status: :unprocessable_content
     end
 
     private

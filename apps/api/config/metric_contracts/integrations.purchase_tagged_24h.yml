@@ -1,0 +1,22 @@
+key: integrations.purchase_tagged_24h
+version: 1
+name: Purchases tagged within 24 hours
+description: Measures the handoff from a monitored product purchase to its selected buyer tag using event time and order correlation.
+owner: integrations
+unit_of_analysis: unique order per monitored product and tag
+eligible_population: Unique orders observed for the selected product within the current connection and pair.
+numerator: Eligible orders with a matching acknowledgement for the selected tag no earlier than the purchase and no later than 24 hours after it.
+denominator: Eligible orders whose first observed purchase was at least 24 hours before the readout time.
+attribution_window: 24h
+exclusions:
+  - Pending orders whose full 24-hour observation window has not elapsed
+  - Tag acknowledgements without a matching order or outside its attribution window
+dimensions:
+  - monitored_pair_id
+source_events:
+  - kit_purchase_observed
+  - kit_purchase_tag_observed
+freshness_expectation: Readout recalculates from processed fixture events on refresh.
+known_limitations:
+  - All observations are synthetic fixtures. No purchase, charge, product entitlement, or fulfillment record is created.
+  - The tag acknowledgement is locally correlated to a fixture order and is separate from a live Kit webhook contract.

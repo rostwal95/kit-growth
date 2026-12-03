@@ -13,6 +13,7 @@ module V1
           revenue: revenue_payload(today),
           subscribers: subscriber_payload(today),
           top_content: top_content_payload(today),
+          activation: Metrics::Repository.new(workspace: @workspace).activation_milestones,
           recent_subscribers: recent_subscribers_payload,
           broadcasts: broadcast_payload,
           email_performance: email_performance_payload(today),
@@ -235,24 +236,7 @@ module V1
     end
 
     def engagement_scores_payload
-      scores = Hash.new(0)
-      now = Time.current
-
-      @workspace.subscribers.select(:id, :last_clicked_at, :last_opened_at).find_each do |subscriber|
-        scores[engagement_score(subscriber, now)] += 1
-      end
-
-      (1..5).each { |score| scores[score] ||= 0 }
-      scores.transform_keys(&:to_s)
-    end
-
-    def engagement_score(subscriber, now)
-      return 5 if subscriber.last_clicked_at && subscriber.last_clicked_at >= now - 7.days
-      return 4 if subscriber.last_opened_at && subscriber.last_opened_at >= now - 7.days
-      return 3 if subscriber.last_opened_at && subscriber.last_opened_at >= now - 30.days
-      return 2 if subscriber.last_opened_at.present?
-
-      1
+      Subscribers::EngagementScores.new(@workspace.subscribers).distribution.transform_keys(&:to_s)
     end
   end
 end

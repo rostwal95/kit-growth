@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useState, type ReactElement } from "react";
 import {
   Globe,
   Mail,
@@ -22,7 +22,7 @@ import IncentiveEmailModal from "@/components/editor/settings/IncentiveEmailModa
 import type { PageSettings, IncentiveSettings } from "@/lib/draftStore";
 
 type SettingsDrawerProps = {
-  trigger?: ReactNode;
+  trigger?: ReactElement;
   title?: string;
   settings?: PageSettings;
   onSettingsChange?: (settings: PageSettings) => void;
@@ -87,19 +87,16 @@ export default function SettingsDrawer({
     { id: "advanced", label: "Advanced", icon: Code },
     { id: "seo", label: "SEO & Analytics", icon: Search },
   ];
+  const drawerTrigger = trigger ?? (
+    <Button variant="outline" size="sm">
+      Settings
+    </Button>
+  );
 
   if (!localSettings) {
     return (
       <Dialog open={open} onOpenChange={handleOpenChange}>
-        <DialogTrigger asChild>
-          <div onClick={() => handleOpenChange(true)}>
-            {trigger || (
-              <Button variant="outline" size="sm">
-                Settings
-              </Button>
-            )}
-          </div>
-        </DialogTrigger>
+        <DialogTrigger asChild>{drawerTrigger}</DialogTrigger>
         <DialogContent className="max-w-4xl p-6 h-[600px] bg-surface flex items-center justify-center">
           <DialogTitle className="sr-only">Loading Settings</DialogTitle>
           <div className="text-text-muted" role="status">
@@ -113,34 +110,34 @@ export default function SettingsDrawer({
   return (
     <>
       <Dialog open={open} onOpenChange={handleOpenChange}>
-        <DialogTrigger asChild>
-          <div onClick={() => handleOpenChange(true)}>
-            {trigger || (
-              <Button variant="outline" size="sm">
-                Settings
-              </Button>
-            )}
-          </div>
-        </DialogTrigger>
-        <DialogContent className="block max-w-4xl p-0 gap-0 h-[600px] overflow-hidden bg-surface sm:max-w-4xl">
-          <div className="flex h-full">
+        <DialogTrigger asChild>{drawerTrigger}</DialogTrigger>
+        <DialogContent
+          aria-describedby={undefined}
+          className="block h-[600px] gap-0 overflow-hidden bg-surface p-0 sm:max-w-4xl"
+        >
+          <div className="flex h-full flex-col sm:flex-row">
             {/* Sidebar */}
-            <div className="w-64 border-r border-border bg-surface-muted/50 p-6 flex flex-col shrink-0">
-              <DialogHeader className="mb-6 px-2 text-left">
+            <div className="shrink-0 border-b border-border bg-surface-muted p-4 sm:w-64 sm:border-r sm:border-b-0 sm:p-6">
+              <DialogHeader className="mb-3 px-2 text-left sm:mb-6">
                 <DialogTitle className="text-lg font-semibold text-text">
                   {title}
                 </DialogTitle>
               </DialogHeader>
-              <nav className="space-y-1">
+              <nav
+                aria-label="Settings sections"
+                className="flex flex-wrap gap-1 sm:block sm:space-y-1"
+              >
                 {tabs.map((tab) => (
                   <button
                     key={tab.id}
+                    type="button"
+                    aria-pressed={activeTab === tab.id}
                     onClick={() => setActiveTab(tab.id)}
                     className={cn(
-                      "flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
+                      "flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-text transition-colors sm:w-full",
                       activeTab === tab.id
                         ? "bg-surface text-text shadow-sm ring-1 ring-border"
-                        : "text-text-muted hover:bg-surface-muted hover:text-text",
+                        : "hover:bg-surface",
                     )}
                   >
                     {tab.label}
@@ -150,8 +147,8 @@ export default function SettingsDrawer({
             </div>
 
             {/* Content */}
-            <div className="flex-1 flex flex-col bg-surface overflow-hidden">
-              <div className="flex-1 overflow-y-auto p-8">
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-surface">
+              <div className="flex-1 overflow-y-auto p-4 sm:p-8">
                 {activeTab === "general" && (
                   <div className="space-y-8 max-w-2xl">
                     <div className="space-y-6">
@@ -347,8 +344,8 @@ export default function SettingsDrawer({
                             Send incentive email
                           </div>
                           <div className="text-sm text-text-muted mt-1">
-                            This will be sent once to new subscribers from this
-                            form.
+                            Readers get this email to confirm their signup for
+                            this capture.
                           </div>
                         </div>
                       </div>
@@ -391,6 +388,11 @@ export default function SettingsDrawer({
                         <p className="text-sm font-medium text-text">
                           After confirming redirect to:
                         </p>
+                        <p className="text-sm text-text-muted">
+                          Use the published landing page path from this
+                          workspace. To use this landing page&apos;s built-in
+                          thank-you view, select it in General settings.
+                        </p>
                         <div className="flex rounded-lg border border-border p-1 bg-surface-muted w-fit">
                           <button
                             onClick={() =>
@@ -428,6 +430,7 @@ export default function SettingsDrawer({
                           <input
                             type="text"
                             aria-label="Post-confirmation redirect URL"
+                            placeholder="/p/~landing-page-id"
                             className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-text focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
                             value={localSettings.incentive.redirectUrl || ""}
                             onChange={(e) =>
@@ -569,24 +572,6 @@ export default function SettingsDrawer({
                         <input
                           type="checkbox"
                           checked={Boolean(
-                            localSettings.advanced.sendSubscriberDataToThankYou,
-                          )}
-                          onChange={(e) =>
-                            updateSettings(
-                              "advanced",
-                              "sendSubscriberDataToThankYou",
-                              e.target.checked,
-                            )
-                          }
-                          className="rounded border-border text-primary focus:ring-brand"
-                        />
-                        Send subscriber data to the thank you page
-                      </label>
-
-                      <label className="flex items-center gap-3 text-sm text-text">
-                        <input
-                          type="checkbox"
-                          checked={Boolean(
                             localSettings.advanced.recaptchaEnabled,
                           )}
                           onChange={(e) =>
@@ -600,74 +585,6 @@ export default function SettingsDrawer({
                         />
                         Enable invisible reCAPTCHA (stub)
                       </label>
-
-                      <div className="space-y-2">
-                        <label
-                          htmlFor="facebook-pixel-id"
-                          className="text-sm font-medium text-text"
-                        >
-                          Facebook Pixel ID
-                        </label>
-                        <input
-                          id="facebook-pixel-id"
-                          type="text"
-                          className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-text focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
-                          placeholder="e.g. 123456789"
-                          value={localSettings.advanced.facebookPixelId || ""}
-                          onChange={(e) =>
-                            updateSettings(
-                              "advanced",
-                              "facebookPixelId",
-                              e.target.value,
-                            )
-                          }
-                        />
-                      </div>
-
-                      <div className="space-y-2">
-                        <label
-                          htmlFor="google-analytics-id"
-                          className="text-sm font-medium text-text"
-                        >
-                          Google Analytics ID
-                        </label>
-                        <input
-                          id="google-analytics-id"
-                          type="text"
-                          className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-text focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
-                          placeholder="e.g. UA-123456-7"
-                          value={localSettings.advanced.googleAnalyticsId || ""}
-                          onChange={(e) =>
-                            updateSettings(
-                              "advanced",
-                              "googleAnalyticsId",
-                              e.target.value,
-                            )
-                          }
-                        />
-                      </div>
-
-                      <div className="space-y-2">
-                        <label
-                          htmlFor="custom-header-code"
-                          className="text-sm font-medium text-text"
-                        >
-                          Custom Header Code
-                        </label>
-                        <textarea
-                          id="custom-header-code"
-                          className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm font-mono text-text focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none h-32 resize-none"
-                          placeholder="<script>...</script>"
-                          value={localSettings.advanced.customHeaderCode || ""}
-                          onChange={(e) =>
-                            updateSettings(
-                              "advanced",
-                              "customHeaderCode",
-                              e.target.value,
-                            )
-                          }
-                        />
-                      </div>
                     </div>
                   </div>
                 )}

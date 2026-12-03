@@ -1,8 +1,6 @@
 "use client";
 
-import Image from "next/image";
-
-import { useMemo, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
@@ -18,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import WorkspacePreview from "@/components/onboarding/WorkspacePreview";
 import { cn } from "@/lib/utils";
 
 const steps = [
@@ -94,11 +93,19 @@ export default function OnboardingPage() {
   const [creatorTypes, setCreatorTypes] = useState<string[]>([]);
   const [goal, setGoal] = useState<string | null>(null);
   const [subscriberMethod, setSubscriberMethod] = useState<string | null>(null);
+  const mainRef = useRef<HTMLElement>(null);
+  const previousStep = useRef(activeStep);
 
   const step = steps[activeStep];
   const totalSteps = steps.length;
   const isLastStep = activeStep === totalSteps - 1;
   const trimmedDomain = domain.trim();
+
+  useEffect(() => {
+    if (previousStep.current === activeStep) return;
+    previousStep.current = activeStep;
+    mainRef.current?.querySelector("h1")?.focus();
+  }, [activeStep]);
 
   const isStepComplete = (stepId: string) => {
     switch (stepId) {
@@ -130,23 +137,6 @@ export default function OnboardingPage() {
     });
   };
 
-  const videoCaption = useMemo(() => {
-    switch (step.id) {
-      case "audience":
-        return "See how creators grow from day one.";
-      case "about":
-        return "Customize your Kit domain and profile.";
-      case "goal":
-        return "Pick a goal so we can tailor your dashboard.";
-      case "checklist":
-        return "Your first week checklist, simplified.";
-      case "subscriber":
-        return "Bring your first subscribers into Kit.";
-      default:
-        return "A quick welcome from the Kit team.";
-    }
-  }, [step.id]);
-
   const handleNext = () => {
     if (!isStepValid) {
       return;
@@ -168,9 +158,18 @@ export default function OnboardingPage() {
 
   return (
     <div className="min-h-screen lg:flex bg-[#f6f1eb]">
-      <aside className="bg-[#111111] text-white px-8 py-10 lg:w-64">
-        <div className="text-3xl font-bold tracking-tight text-brand">kit</div>
-        <nav className="mt-10 space-y-2 text-sm">
+      <aside className="flex shrink-0 items-center justify-between gap-4 bg-text px-6 py-4 text-bg lg:block lg:w-64 lg:px-8 lg:py-10">
+        <div className="text-3xl font-bold tracking-tight">kit</div>
+        <p aria-current="step" className="text-right text-sm lg:hidden">
+          <span className="font-semibold">{step.label}</span>
+          <span className="ml-2 text-bg/85">
+            {activeStep + 1} of {totalSteps}
+          </span>
+        </p>
+        <nav
+          aria-label="Onboarding steps"
+          className="mt-10 hidden space-y-2 text-sm lg:block"
+        >
           {steps.map((item, index) => {
             const isActive = index === activeStep;
             const isComplete = index < activeStep;
@@ -181,36 +180,21 @@ export default function OnboardingPage() {
               <button
                 key={item.id}
                 type="button"
-                onClick={() => {
-                  if (canJump) {
-                    setActiveStep(index);
-                  }
-                }}
+                aria-current={isActive ? "step" : undefined}
+                disabled={!canJump}
+                onClick={() => setActiveStep(index)}
                 className={cn(
-                  "flex w-full items-center gap-3 rounded-lg px-2 py-2 transition",
+                  "flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand",
                   isActive
-                    ? "bg-white/10"
+                    ? "bg-bg/15 font-semibold"
                     : canJump
-                      ? "hover:bg-white/5"
-                      : "opacity-40 cursor-not-allowed",
+                      ? "hover:bg-bg/10"
+                      : "cursor-not-allowed text-bg/75",
                 )}
               >
-                <span
-                  className={cn(
-                    "text-xs",
-                    isActive || isComplete ? "text-white" : "text-white/50",
-                  )}
-                >
-                  {index + 1}.
-                </span>
-                <span
-                  className={cn(
-                    "text-left",
-                    isActive ? "text-white" : "text-white/60",
-                  )}
-                >
-                  {item.label}
-                </span>
+                <span className="text-xs">{index + 1}.</span>
+                <span>{item.label}</span>
+                {isComplete ? <span className="sr-only">Complete</span> : null}
               </button>
             );
           })}
@@ -218,7 +202,7 @@ export default function OnboardingPage() {
       </aside>
 
       <div className="flex-1 grid xl:grid-cols-[1.2fr_0.8fr]">
-        <main className="px-6 py-12 sm:px-10 lg:px-14">
+        <main ref={mainRef} className="px-6 py-8 sm:px-10 sm:py-12 lg:px-14">
           <div className="max-w-2xl space-y-10">
             {step.id === "welcome" && (
               <div className="space-y-6">
@@ -226,7 +210,7 @@ export default function OnboardingPage() {
                   <p className="text-sm text-text-muted">
                     Welcome! Tell us about yourself.
                   </p>
-                  <h1 className="mt-3 text-4xl font-semibold">
+                  <h1 tabIndex={-1} className="mt-3 text-4xl font-semibold">
                     Do you already use an email marketing tool?
                   </h1>
                 </div>
@@ -254,7 +238,7 @@ export default function OnboardingPage() {
                   <p className="text-sm text-text-muted">
                     A quick sizing check.
                   </p>
-                  <h1 className="mt-3 text-4xl font-semibold">
+                  <h1 tabIndex={-1} className="mt-3 text-4xl font-semibold">
                     How big is your audience?
                   </h1>
                 </div>
@@ -279,7 +263,7 @@ export default function OnboardingPage() {
             {step.id === "about" && (
               <div className="space-y-8">
                 <div className="space-y-3">
-                  <h1 className="text-4xl font-semibold">
+                  <h1 tabIndex={-1} className="text-4xl font-semibold">
                     Now choose a custom domain.
                   </h1>
                   <p className="text-sm text-text-muted">
@@ -334,7 +318,7 @@ export default function OnboardingPage() {
             {step.id === "goal" && (
               <div className="space-y-6">
                 <div>
-                  <h1 className="text-4xl font-semibold">
+                  <h1 tabIndex={-1} className="text-4xl font-semibold">
                     What do you hope to achieve with Kit?
                   </h1>
                   <p className="mt-2 text-sm text-text-muted">
@@ -383,7 +367,7 @@ export default function OnboardingPage() {
             {step.id === "checklist" && (
               <div className="space-y-6">
                 <div>
-                  <h1 className="text-4xl font-semibold">
+                  <h1 tabIndex={-1} className="text-4xl font-semibold">
                     Welcome to Kit, Lissette
                   </h1>
                   <p className="mt-2 text-sm text-text-muted">
@@ -477,7 +461,7 @@ export default function OnboardingPage() {
             {step.id === "subscriber" && (
               <div className="space-y-6">
                 <div>
-                  <h1 className="text-4xl font-semibold">
+                  <h1 tabIndex={-1} className="text-4xl font-semibold">
                     Let&apos;s add your first subscriber
                   </h1>
                   <p className="mt-2 text-sm text-text-muted">
@@ -571,37 +555,9 @@ export default function OnboardingPage() {
           </div>
         </main>
 
-        <aside className="hidden xl:flex items-center justify-center border-l border-border bg-[#ebe7e1] px-10 py-12">
+        <aside className="flex items-center justify-center border-t border-border bg-surface-muted px-6 py-8 xl:border-l xl:border-t-0 xl:px-10 xl:py-12">
           <div className="w-full max-w-sm">
-            <div className="rounded-[32px] border border-border bg-white shadow-xl p-6">
-              <div className="rounded-[28px] bg-[#dfe3e8] p-6">
-                <p className="text-xs uppercase tracking-widest text-text-muted">
-                  Onboarding tips
-                </p>
-                <h2 className="mt-4 text-2xl font-semibold text-text">
-                  Guided by creators
-                </h2>
-                <p className="mt-2 text-sm text-text-muted">{videoCaption}</p>
-                <div className="mt-6 rounded-[24px] bg-white p-4 shadow-sm">
-                  <div className="relative aspect-[4/3] w-full overflow-hidden rounded-[20px] bg-surface">
-                    <Image
-                      src="/onboarding/video-preview.png"
-                      alt="Onboarding video"
-                      fill
-                      sizes="384px"
-                      priority
-                      className="object-cover"
-                    />
-                  </div>
-                </div>
-                <div className="mt-6 rounded-[20px] bg-white px-4 py-3">
-                  <p className="text-sm font-medium text-text">Next up</p>
-                  <p className="text-xs text-text-muted">
-                    {steps[Math.min(activeStep + 1, totalSteps - 1)].label}
-                  </p>
-                </div>
-              </div>
-            </div>
+            <WorkspacePreview />
           </div>
         </aside>
       </div>

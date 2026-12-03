@@ -2,8 +2,10 @@ import { openDB, type IDBPDatabase } from "idb";
 import {
   createDemoSeed,
   DEMO_SCHEMA_VERSION,
+  normalizeSeededTemplatePreviews,
   type DemoState,
 } from "@/lib/demo/seed";
+import { resetWelcomeSequenceDemo } from "@/lib/demo/welcomeSequenceStore";
 
 const DATABASE_NAME = "kit-builders-demo";
 const STORE_NAME = "session";
@@ -103,11 +105,33 @@ const isCurrentState = (value: unknown): value is DemoState => {
 export const updateDemoState = async (
   updater: (state: DemoState) => DemoState,
 ): Promise<DemoState> => {
-  const current = await getDemoState();
-  const updated = updater(current);
-  await persistDemoState(updated);
+  const database = await getDatabase();
+  let updated: DemoState | undefined;
+  if (database) {
+    let updaterFailed = false;
+    try {
+      const transaction = database.transaction(STORE_NAME, "readwrite");
+      void transaction.done.catch(() => undefined);
+      const stored = await transaction.store.get(STATE_KEY);
+      const current = isCurrentState(stored) ? normalizeSeededTemplatePreviews(stored) : createDemoSeed();
+      try {
+        updated = updater(current);
+      } catch (error) {
+        updaterFailed = true;
+        await transaction.done.catch(() => undefined);
+        throw error;
+      }
+      await Promise.all([transaction.store.put(updated, STATE_KEY), transaction.done]);
+      dispatchDemoEvent("kit-demo-state-change");
+      return updated;
+    } catch (error) {
+      if (updaterFailed) throw error;
+      activateMemoryStore();
+    }
+  }
+  memoryState = updated ?? updater(isCurrentState(memoryState) ? normalizeSeededTemplatePreviews(memoryState) : createDemoSeed());
   dispatchDemoEvent("kit-demo-state-change");
-  return updated;
+  return memoryState;
 };
 
 export const getDemoState = async (): Promise<DemoState> => {
@@ -116,51 +140,52 @@ export const getDemoState = async (): Promise<DemoState> => {
   if (database) {
     try {
       const stored = await database.get(STORE_NAME, STATE_KEY);
-      if (isCurrentState(stored)) return stored;
+      if (isCurrentState(stored)) return normalizeSeededTemplatePreviews(stored);
+      return (memoryState ??= createDemoSeed());
     } catch {
       activateMemoryStore();
     }
   }
 
-  if (isCurrentState(memoryState)) return memoryState;
+  if (isCurrentState(memoryState)) return normalizeSeededTemplatePreviews(memoryState);
 
   const seed = createDemoSeed();
-  await persistDemoState(seed);
+  memoryState = seed;
   return seed;
 };
 
 export const resetDemoState = async (): Promise<DemoState> => {
   const seed = createDemoSeed();
   await persistDemoState(seed);
+  await resetWelcomeSequenceDemo();
   dispatchDemoEvent("kit-demo-reset");
   return seed;
 };
 
 export const recordDemoExperimentExposure = async (assignmentId: string) => {
-  const state = await getDemoState();
-  const assignment = state.activationExperiment.assignment;
-  if (!assignment || assignment.id !== assignmentId) {
-    throw new Error("Demo experiment assignment not found");
-  }
-
-  const recorded = !assignment.exposed_at;
-  const exposedAt = assignment.exposed_at || "2026-07-03T12:00:00.000Z";
-  const updated: DemoState = {
-    ...state,
-    updatedAt: exposedAt,
-    activationExperiment: {
-      ...state.activationExperiment,
-      assignment: { ...assignment, exposed_at: exposedAt },
-    },
-  };
-  await persistDemoState(updated);
+  let recorded = false;
+  const state = await updateDemoState((current) => {
+    const assignment = current.activationExperiment.assignment;
+    if (!assignment || assignment.id !== assignmentId) {
+      throw new Error("Demo experiment assignment not found");
+    }
+    if (assignment.exposed_at) return current;
+    recorded = true;
+    return {
+      ...current,
+      activationExperiment: {
+        ...current.activationExperiment,
+        assignment: { ...assignment, exposed_at: "2026-07-03T12:00:00.000Z" },
+      },
+    };
+  });
 
   return {
     assignment_id: assignmentId,
     recorded,
     active: true,
     reason: null,
-    exposed_at: exposedAt,
+    exposed_at: state.activationExperiment.assignment?.exposed_at ?? null,
   };
 };
 

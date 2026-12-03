@@ -1,0 +1,51 @@
+{
+  "ignored_warnings": [
+    {
+      "warning_type": "File Access",
+      "warning_code": 16,
+      "fingerprint": "69a7e1ce9095cebf6eb5c1fb115da108174ec437c272007def5692b58d4b3324",
+      "check_name": "FileAccess",
+      "message": "Model attribute used in file name",
+      "file": "app/controllers/v1/media_assets_controller.rb",
+      "line": 102,
+      "link": "https://brakemanscanner.org/docs/warning_types/file_access/",
+      "code": "File.open(storage_path(MediaAsset.find(params[:id]).storage_key), \"rb\")",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "V1::MediaAssetsController",
+        "method": "file"
+      },
+      "user_input": "MediaAsset.find(params[:id]).storage_key",
+      "confidence": "Weak",
+      "cwe_id": [
+        22
+      ],
+      "note": "Media storage keys are generated from UUIDs. The controller requires a full UUID and optional alphanumeric extension before joining it to the fixed storage root. The public file spec verifies MIME detection and attachment handling."
+    },
+    {
+      "warning_type": "File Access",
+      "warning_code": 16,
+      "fingerprint": "f63be3b564cd3b39202834e0a962f2b32e932b8f750e7d1033e80475567c58c8",
+      "check_name": "SendFile",
+      "message": "Model attribute used in file name",
+      "file": "app/controllers/v1/media_assets_controller.rb",
+      "line": 105,
+      "link": "https://brakemanscanner.org/docs/warning_types/file_access/",
+      "code": "send_file(storage_path(MediaAsset.find(params[:id]).storage_key), :disposition => (if ([\"image/avif\", \"image/gif\", \"image/jpeg\", \"image/png\", \"image/webp\"].include?(File.open(storage_path(MediaAsset.find(params[:id]).storage_key), \"rb\") do\n Marcel::MimeType.for(file)\n end)) then\n  \"inline\"\nelse\n  \"attachment\"\nend), :type => (if ([\"image/avif\", \"image/gif\", \"image/jpeg\", \"image/png\", \"image/webp\"].include?(File.open(storage_path(MediaAsset.find(params[:id]).storage_key), \"rb\") do\n Marcel::MimeType.for(file)\n end)) then\n  :BRAKEMAN_SAFE_LITERAL\nelse\n  \"application/octet-stream\"\nend))",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "V1::MediaAssetsController",
+        "method": "file"
+      },
+      "user_input": "MediaAsset.find(params[:id]).storage_key",
+      "confidence": "Weak",
+      "cwe_id": [
+        22
+      ],
+      "note": "Media storage keys are generated from UUIDs. The controller requires a full UUID and optional alphanumeric extension before joining it to the fixed storage root. The public file spec verifies MIME detection and attachment handling."
+    }
+  ],
+  "brakeman_version": "8.1.1"
+}

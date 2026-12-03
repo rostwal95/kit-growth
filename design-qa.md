@@ -1,70 +1,47 @@
-# Design QA — Kit Subscribers redesign
+# Design QA
 
-- Source visual truth: /Users/rostwal/.codex/generated_images/019f284c-b7c7-73a2-8076-129bcbbf305c/exec-c93a9624-8151-49b2-b8fe-670872eb2693.png
-- Implementation URL: http://127.0.0.1:3100/grow/subscribers
-- Implementation screenshot: unavailable; the in-app Browser rejected localhost access under the active enterprise network policy.
-- Intended comparison viewport: 1440 × 1024
-- Intended state: demo runtime, Subscribers, List tab, All subscribers, page 1, no selection or search query
+The reviewer walkthrough and Subscribers have separate checks. Current build and accessibility results are recorded with the release evidence. [Deployment runbook](docs/deployment-runbook.md#local-release-evidence)
 
-## Full-view comparison evidence
+## Reviewer walkthrough
 
-The source visual was opened at its original resolution and used as the implementation target. The local route was started in demo mode and returned 200 text/html; charset=utf-8, but the Browser policy blocked opening the localhost implementation. A rendered implementation screenshot therefore could not be captured or placed beside the source image.
+Review the [90-second walkthrough](README.md#90-second-reviewer-walkthrough) in a fresh browser session. The desktop audit used a 1440 px viewport. The mobile audit used 393 px for setup and repair review.
 
-## Focused-region comparison evidence
+| Step | Checked behavior |
+|---|---|
+| 1. Entry | The opening copy names the missed enrollment and buyer-tag workflows. The walkthrough link leads directly to setup. |
+| 2. Setup | The sample connection and default monitor are labelled. Setup fits the mobile width. |
+| 3. Missed signup | The report shows one of three eligible opt-ins enrolled and displays pending opt-ins separately. |
+| 4. Review | Focus moves to the proposed patch. The summary and approval are visible with the source diff collapsed on mobile. The source diff and evidence are keyboard-expandable. |
+| 5. Recovery | Approval links to the result. Coverage rises to two of three and the trace shows HTTP 429 followed by 200 on the simulated clock. |
+| 6. Operations | The recovered handoff shows **Cleared**. Delivery processing and creator outcomes have separate labels. |
+| 7. Purchase-to-Tag | The same repair interface recovers an independent purchase without affecting Welcome. |
+| 8. Signup preview | Signup displays the original Sunday Dispatch workspace capture. The raw hosted asset is verified separately during promotion. |
 
-Blocked for the same reason. The regions that still require visual comparison are:
+The visual audit covers the captured states, reflow, and visible focus. Browser tests cover keyboard interactions and Axe checks. [Recording outline](docs/kit-rate-limit-maintenance.md#record-the-demo)
 
-- horizontal product navigation and demo disclosure;
-- title, actions, tabs, and five-metric rhythm;
-- table toolbar, column sizing, row density, statuses, and pagination;
-- contextual subscriber rail and search field;
-- 1440 × 1024 crop plus responsive tablet/mobile layouts.
+## Subscribers
 
-## Findings
+The Subscribers page uses the shared product shell and a list-first workflow.
 
-- [P1] Visual fidelity cannot be certified
-  - Location: complete Subscribers screen.
-  - Evidence: source visual is available, but no rendered implementation screenshot can be captured in the required Browser surface.
-  - Impact: typography, spacing, color, control geometry, overflow, and responsive rendering cannot receive the required side-by-side QA.
-  - Fix: open the local preview in an allowed Browser session, capture the 1440 × 1024 List state, place it beside the source visual, and run the comparison loop.
+### Review the current candidate
 
-## Required fidelity surfaces
+Start the [browser demo](README.md#credential-free-demo-runtime) and open [Subscribers](http://127.0.0.1:3100/grow/subscribers). Use the **List** tab, **All subscribers**, and the first page with search and selection cleared.
 
-- Fonts and typography: implemented with a Libre Franklin body stack and Inter display stack; visual comparison blocked.
-- Spacing and layout rhythm: implemented from the 1440 × 1024 source measurements; visual comparison blocked.
-- Colors and visual tokens: implemented with warm white, soft black, restrained borders, and Kit blue #44B1FF; visual comparison blocked.
-- Image quality and asset fidelity: the target contains no content imagery; the account identity uses the existing product avatar treatment. Visual comparison blocked.
-- Copy and content: target title, description, tabs, summary labels, actions, table labels, and right-rail labels are present; rendered comparison blocked.
+- At 1440 × 1024, check navigation, page actions, summary metrics, table density, filters, pagination, and the subscriber detail rail.
+- At tablet and mobile widths, check stacking, overflow, readable statuses, and usable row and bulk actions.
+- Tab through search, filters, selection, and the row menu. Check that focus returns to the trigger when a menu or dialog closes.
+- Try an empty search and a subscriber mutation. Check the empty state, progress feedback, and whether the list refreshes correctly.
 
-## Automated and runtime evidence
+The original reference image was used during implementation. The original review stopped before the side-by-side comparison, so its recorded evidence covers behavior and structure. Use the current product and its [design system](design.md#2-ux-design-system-consistency-rules) for release QA.
 
-- Focused component tests: passed.
-- Full Vitest suite: 19 files, 37 tests passed.
-- TypeScript/Next route type generation: passed.
-- ESLint: passed with repository-existing warnings and no errors; changed-file lint passed cleanly.
-- Next.js production build: passed; /grow/subscribers included in the route output.
-- Local demo HTTP smoke check: passed with status 200.
-- External network dependency: none added.
+### Recorded coverage
 
-## Patches made since the previous QA pass
+- The redesign introduced the shared product navigation, an accessible list-first layout, and controls for filtering, sorting, density, selection, import, and editing.
+- The original redesign passed 37 Vitest cases, TypeScript, the lint error gate, and a production build. Local HTTP smoke reached the Subscribers route.
+- The later browser suite covers Subscribers rendering and accessibility in the current demo. The deployment runbook is the source for current counts and release checks.
 
-- Replaced the demo-only shortcut navigation with the shared Kit category shell.
-- Restyled global tokens, typography, inputs, buttons, account, notifications, and demo disclosure.
-- Rebuilt Subscribers as a management-first List view with summary metrics and contextual right rail.
-- Added working tabs, search, status and engagement filters, sort, density toggle, selection, pagination, row actions, bulk actions, add/import dialogs, local collection creation, loading, empty, and error states.
-- Added component tests for navigation, loading, search, tab filters, creation, and error recovery.
-
-## Implementation checklist
-
-- [x] Preserve API and browser-demo service contracts.
-- [x] Keep demo communications fake and browser-local.
-- [x] Pass unit, type, lint, build, and HTTP smoke checks.
-- [ ] Capture the rendered implementation in the approved Browser.
-- [ ] Complete full-view and focused side-by-side comparisons.
-- [ ] Fix any P0/P1/P2 visual findings before final design handoff.
-
-## Follow-up polish
-
-No P3 polish is classified until the required rendered comparison is available.
-
-final result: blocked
+```bash
+make e2e-demo
+make a11y
+make visual
+```

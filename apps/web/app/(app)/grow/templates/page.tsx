@@ -39,6 +39,7 @@ export default function GrowTemplatesPage() {
           name: template.name,
           category: template.category || "Uncategorized",
           image: template.thumbnail_url,
+          document: template.document,
         }));
         setTemplates(mapped);
       } catch {
@@ -150,14 +151,6 @@ export default function GrowTemplatesPage() {
     }
   };
 
-  const handlePreview = (template: TemplateItem) => {
-    if (!template.image) {
-      toast.error("Preview unavailable for this template");
-      return;
-    }
-    window.open(template.image, "_blank");
-  };
-
   const filteredTemplates = selectedCategories.includes("All Templates")
     ? templates
     : templates.filter((t) => selectedCategories.includes(t.category));
@@ -185,7 +178,6 @@ export default function GrowTemplatesPage() {
             <TemplateGrid
               templates={filteredTemplates}
               onChoose={handleChoose}
-              onPreview={handlePreview}
             />
           )}
           {isCreating ? (

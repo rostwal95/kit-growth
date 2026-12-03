@@ -1,3 +1,9 @@
+import {
+  welcomeSequenceHealthSchema,
+  type IntegrationHealthWorkflow,
+  type WelcomeSequenceCommand,
+} from "@/lib/welcomeSequenceHealth";
+
 const normalizeApiBase = (value: string) => value.replace(/\/+$/, "");
 const ensureApiVersion = (value: string) => {
   const trimmed = normalizeApiBase(value);
@@ -20,6 +26,9 @@ export const resolveApiUrl = (path: string) => {
     return path;
   }
 };
+
+export const resolvePublicApiUrl = (path: string) =>
+  new URL(path, PUBLIC_API_BASE_URL).toString();
 
 export const FALLBACK_WORKSPACE_ID = "00000000-0000-0000-0000-000000000000";
 
@@ -124,6 +133,48 @@ export const getStoredWorkspaceId = (): string | null => {
 
 export type BroadcastStatus =
   "draft" | "scheduled" | "sending" | "sent" | "failed";
+export type BroadcastAudience =
+  | { type: "all_active" }
+  | { type: "segment" | "tag"; id: string };
+
+export type BroadcastSendInput = {
+  audience: BroadcastAudience;
+  reviewRevision: string;
+  scheduledFor?: string;
+  idempotencyKey?: string;
+};
+
+export type BroadcastReview = {
+  revision: string;
+  html: string;
+  subject: string;
+  preview_text?: string | null;
+  from_name?: string | null;
+  from_email: string;
+  recipient_count: number;
+  audience_label: string;
+};
+
+export type BroadcastSendResult = {
+  data: {
+    broadcast_id: string;
+    send_batch_id: string;
+    total_recipients: number;
+    scheduled_for?: string | null;
+  };
+};
+
+export const broadcastSendKey = (
+  id: string,
+  audience: BroadcastAudience,
+  reviewRevision: string,
+  scheduledFor?: string,
+) => {
+  const parts = ["broadcast-send", id, audience.type, "id" in audience ? audience.id : "", reviewRevision];
+  if (scheduledFor) parts.push(scheduledFor);
+  return parts.join(":");
+};
+
 export type FormStatus = "draft" | "published" | "archived";
 export type LandingPageStatus = "draft" | "published" | "archived";
 
@@ -137,6 +188,8 @@ export interface Broadcast {
   from_email?: string | null;
   status: BroadcastStatus;
   document: Record<string, unknown>; // Tiptap JSON
+  rendered_html?: string | null;
+  can_send?: boolean;
   scheduled_for?: string | null;
   sent_at?: string | null;
   created_at: string;
@@ -507,6 +560,11 @@ export interface DashboardData {
   revenue: DashboardRevenue;
   subscribers: DashboardSubscribers;
   top_content: DashboardTopContentItem[];
+  activation?: {
+    capture_created: boolean;
+    capture_published: boolean;
+    history_available: boolean;
+  };
   recent_subscribers: Subscriber[];
   broadcasts: DashboardBroadcast[];
   email_performance: DashboardEmailPerformance;
@@ -575,6 +633,8 @@ export interface GrowthReadoutVariant {
   control: boolean;
   assignment_count: number;
   exposure_count: number;
+  mature_exposure_count?: number;
+  pending_exposure_count?: number;
   conversion_count: number;
   conversion_rate: number;
 }
@@ -978,16 +1038,14 @@ export class ApiClient {
 
   private async request<T>(
     endpoint: string,
-    options: RequestInit = {},
+    { anonymous, ...options }: RequestInit & { anonymous?: boolean } = {},
   ): Promise<T> {
     const headers = new Headers(options.headers || {});
-    const workspaceId = this.resolveWorkspaceId();
-    if (workspaceId) {
-      headers.set("X-Workspace-ID", workspaceId);
-    }
-    const accessToken = this.resolveAccessToken();
-    if (accessToken) {
-      headers.set("Authorization", `Bearer ${accessToken}`);
+    if (!anonymous) {
+      const workspaceId = this.resolveWorkspaceId();
+      if (workspaceId) headers.set("X-Workspace-ID", workspaceId);
+      const accessToken = this.resolveAccessToken();
+      if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
     }
     if (!(options.body instanceof FormData) && !headers.has("Content-Type")) {
       headers.set("Content-Type", "application/json");
@@ -996,6 +1054,7 @@ export class ApiClient {
     const response = await fetch(`${API_BASE_URL}${endpoint}`, {
       ...options,
       headers,
+      ...(anonymous ? { credentials: "omit" } : {}),
     });
 
     if (!response.ok) {
@@ -1197,19 +1256,22 @@ export class ApiClient {
     });
   }
 
+  async reviewBroadcast(id: string, audience: BroadcastAudience): Promise<BroadcastReview> {
+    const response = await this.request<{ data: BroadcastReview }>(`/broadcasts/${id}/review`, {
+      method: "POST",
+      body: JSON.stringify({ audience }),
+    });
+    return response.data;
+  }
+
   async sendBroadcast(
     id: string,
-    payload: { audience?: { type: string; id?: string } } = {},
-  ): Promise<{
-    data: {
-      broadcast_id: string;
-      send_batch_id: string;
-      total_recipients: number;
-    };
-  }> {
+    { audience, reviewRevision, scheduledFor, idempotencyKey = broadcastSendKey(id, audience, reviewRevision, scheduledFor) }: BroadcastSendInput,
+  ): Promise<BroadcastSendResult> {
     return this.request(`/broadcasts/${id}/send`, {
       method: "POST",
-      body: JSON.stringify(payload),
+      headers: { "Idempotency-Key": idempotencyKey },
+      body: JSON.stringify({ audience, review_revision: reviewRevision, scheduled_for: scheduledFor }),
     });
   }
 
@@ -1449,6 +1511,7 @@ export class ApiClient {
       per_page?: number;
       created_from?: string;
       created_to?: string;
+      never_engaged?: boolean;
     } = {},
   ): Promise<SubscribersResponse> {
     const searchParams = new URLSearchParams();
@@ -1459,6 +1522,7 @@ export class ApiClient {
     if (params.created_from)
       searchParams.set("created_from", params.created_from);
     if (params.created_to) searchParams.set("created_to", params.created_to);
+    if (params.never_engaged) searchParams.set("never_engaged", "true");
     const query = searchParams.toString();
     return this.request<SubscribersResponse>(
       `/subscribers${query ? `?${query}` : ""}`,
@@ -1707,16 +1771,10 @@ export class ApiClient {
     return response.data;
   }
 
-  async connectIntegration(
-    provider: string,
-    params: { credentials?: Record<string, unknown> } = {},
-  ): Promise<Integration> {
+  async connectIntegration(provider: string): Promise<Integration> {
     const response = await this.request<{ data: Integration }>(
       `/integrations/${provider}/connect`,
-      {
-        method: "POST",
-        body: JSON.stringify({ integration: params }),
-      },
+      { method: "POST" },
     );
     return response.data;
   }
@@ -1873,32 +1931,27 @@ export class ApiClient {
     return response.data;
   }
 
-  async getPublicCreatorProfile(handle: string): Promise<{
-    profile: Record<string, unknown>;
-    handle?: string | null;
-    name?: string | null;
-    workspace_id?: string | null;
-  }> {
-    const response = await this.request<{
-      data: {
-        profile: Record<string, unknown>;
-        handle?: string;
-        name?: string;
-        workspace_id?: string;
-      };
-    }>(`/public/creator_profiles/${handle}`);
-    return response.data;
-  }
-
-  async getPublicLandingPage(slug: string): Promise<LandingPage> {
-    const response = await this.request<{ data: LandingPage }>(
-      `/public/landing_pages/${slug}`,
+  async getPublicCreatorProfile(handle: string): Promise<CreatorProfileData> {
+    const response = await this.request<{ data: CreatorProfileData }>(
+      `/public/creator_profiles/${encodeURIComponent(handle)}`,
+      { anonymous: true },
     );
     return response.data;
   }
 
-  async getPublicForm(id: string): Promise<Form> {
-    const response = await this.request<{ data: Form }>(`/public/forms/${id}`);
+  async getPublicLandingPage(reference: string) {
+    const response = await this.request<{ data: Omit<LandingPage, "workspace_id"> }>(
+      `/public/landing_pages/${encodeURIComponent(reference)}`,
+      { anonymous: true },
+    );
+    return response.data;
+  }
+
+  async getPublicForm(id: string) {
+    const response = await this.request<{ data: Omit<Form, "workspace_id"> }>(
+      `/public/forms/${encodeURIComponent(id)}`,
+      { anonymous: true },
+    );
     return response.data;
   }
 
@@ -1912,6 +1965,7 @@ export class ApiClient {
       tag_ids?: string[];
       referrer?: string;
       utm?: Record<string, string>;
+      website?: string;
     },
   ): Promise<{
     id: string;
@@ -1920,9 +1974,10 @@ export class ApiClient {
   }> {
     const response = await this.request<{
       data: { id: string; form_id: string; subscriber_id?: string | null };
-    }>(`/forms/${id}/submissions`, {
+    }>(`/forms/${encodeURIComponent(id)}/submissions`, {
       method: "POST",
       body: JSON.stringify(params),
+      anonymous: true,
     });
     return response.data;
   }
@@ -1937,6 +1992,7 @@ export class ApiClient {
       tag_ids?: string[];
       referrer?: string;
       utm?: Record<string, string>;
+      website?: string;
     },
   ): Promise<{
     id: string;
@@ -1949,11 +2005,39 @@ export class ApiClient {
         landing_page_id: string;
         subscriber_id?: string | null;
       };
-    }>(`/landing_pages/${id}/submissions`, {
+    }>(`/landing_pages/${encodeURIComponent(id)}/submissions`, {
       method: "POST",
       body: JSON.stringify(params),
+      anonymous: true,
     });
     return response.data;
+  }
+
+  async getIntegrationHealth(
+    workflow: IntegrationHealthWorkflow,
+    receiptCursor?: string,
+    includeOperations?: boolean,
+  ) {
+    const query = new URLSearchParams();
+    if (receiptCursor) query.set("receipt_cursor", receiptCursor);
+    if (includeOperations) query.set("include_operations", "true");
+    const response = await this.request<{ data: unknown }>(
+      `/${workflow.replaceAll("-", "_")}${query.size ? `?${query}` : ""}`,
+      { cache: "no-store" },
+    );
+    return welcomeSequenceHealthSchema.parse(response.data);
+  }
+
+  async runIntegrationHealthCommand(
+    workflow: IntegrationHealthWorkflow,
+    command: WelcomeSequenceCommand,
+    receiptCursor?: string,
+  ) {
+    const response = await this.request<{ data: unknown }>(
+      `/${workflow.replaceAll("-", "_")}`,
+      { method: "POST", body: JSON.stringify({ ...command, receipt_cursor: receiptCursor }) },
+    );
+    return welcomeSequenceHealthSchema.parse(response.data);
   }
 
   // Dashboard
@@ -1992,10 +2076,11 @@ export class ApiClient {
   }
 
   async getGrowthCommandCenter(
-    scenario: GrowthScenarioKey,
+    scenario: GrowthScenarioKey | undefined,
     range: GrowthRange,
   ): Promise<GrowthCommandCenterData> {
-    const query = new URLSearchParams({ scenario, range });
+    const query = new URLSearchParams({ range });
+    if (scenario) query.set("scenario", scenario);
     const response = await this.request<{ data: GrowthCommandCenterData }>(
       `/growth/command-center?${query}`,
     );

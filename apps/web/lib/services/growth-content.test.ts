@@ -54,6 +54,9 @@ describe("demo Growth services", () => {
       name: "Local launch form",
       status: "draft",
     });
+    await expect(
+      repository.submitForm(created.id, { email: "draft@example.test" }),
+    ).rejects.toThrow("Publish this capture");
     await repository.updateForm(created.id, { name: "Launch reader form" });
     await expect(repository.publishForm(created.id)).resolves.toMatchObject({
       name: "Launch reader form",
@@ -64,6 +67,12 @@ describe("demo Growth services", () => {
         (item) => item.id === created.id && item.status === "published",
       ),
     ).toBe(true);
+    const signup = await repository.submitForm(created.id, {
+      email: "published@example.test",
+    });
+    await expect(
+      repository.submitForm(created.id, { email: "published@example.test" }),
+    ).resolves.toEqual(signup);
 
     await repository.deleteForm(created.id);
     expect(
@@ -71,6 +80,73 @@ describe("demo Growth services", () => {
         (item) => item.id === created.id,
       ),
     ).toBe(false);
+  });
+
+  it("requires a deliverable audience and replays targeted demo sends atomically", async () => {
+    const services = createBrowserAppServices();
+    const broadcast = await services.broadcasts.create({
+      name: "Test welcome",
+      subject: "Welcome",
+      document: { type: "doc", content: [] },
+    });
+    const subscriber = await services.subscribers.create({
+      email: "target@example.test",
+    });
+    const emptyTag = await services.audienceOrganization.createTag({
+      name: "Empty test tag",
+    });
+    const segment = await services.audienceOrganization.createSegment({
+      name: "Target reader",
+      rules: {
+        op: "and",
+        children: [{ field: "email", op: "equals", value: subscriber.email }],
+      },
+    });
+
+    await expect(
+      services.broadcasts.send(broadcast.id, {
+        audience: { type: "tag", id: "removed-tag" },
+        reviewRevision: "",
+      }),
+    ).rejects.toThrow("available tag");
+    const emptyAudience = { type: "tag" as const, id: emptyTag.id };
+    const emptyReview = await services.broadcasts.review(broadcast.id, emptyAudience);
+    expect(emptyReview.recipient_count).toBe(0);
+    await expect(
+      services.broadcasts.send(broadcast.id, {
+        audience: emptyAudience,
+        reviewRevision: emptyReview.revision,
+      }),
+    ).rejects.toThrow("No active subscribers");
+    await expect(services.broadcasts.get(broadcast.id)).resolves.toMatchObject({
+      status: "draft",
+    });
+
+    const audience = { type: "segment" as const, id: segment.id };
+    const review = await services.broadcasts.review(broadcast.id, audience);
+    const input = {
+      audience,
+      reviewRevision: review.revision,
+      idempotencyKey: "explicit-key",
+    };
+    const [first, concurrentRetry] = await Promise.all([
+      services.broadcasts.send(broadcast.id, input),
+      services.broadcasts.send(broadcast.id, input),
+    ]);
+    expect(first.data.total_recipients).toBe(1);
+    expect(concurrentRetry).toEqual(first);
+    const sent = await services.broadcasts.get(broadcast.id);
+    await expect(
+      createBrowserAppServices().broadcasts.send(broadcast.id, input),
+    ).resolves.toEqual(first);
+    await expect(services.broadcasts.get(broadcast.id)).resolves.toEqual(sent);
+    await expect(
+      services.broadcasts.send(broadcast.id, {
+        audience: { type: "all_active" },
+        reviewRevision: input.reviewRevision,
+        idempotencyKey: input.idempotencyKey,
+      }),
+    ).rejects.toThrow("different request");
   });
 
   it("persists settings locally", async () => {

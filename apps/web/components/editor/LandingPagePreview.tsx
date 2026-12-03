@@ -1,11 +1,12 @@
 "use client";
 
 import type { CSSProperties } from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import Image from "next/image";
 import { Zap, Shield, Smartphone } from "lucide-react";
+import CaptureHoneypot from "@/components/forms/CaptureHoneypot";
 import type { BlockContent, PageSettings } from "@/lib/draftStore";
-import { resolveApiUrl } from "@/lib/api";
+import { publicImage, publicLink } from "@/lib/publicContentUrls";
 import { buildSubmissionPayload, resolveFormFields } from "@/lib/formFields";
 import { toast } from "sonner";
 import { createBrowserAppServices } from "@/lib/services/browser";
@@ -16,6 +17,7 @@ type LandingPagePreviewProps = {
   settings: PageSettings;
   mode?: "preview" | "public";
   landingPageId?: string;
+  showThankYouInitially?: boolean;
 };
 
 const normalizeBlockIds = (blockIds: string[]) =>
@@ -31,14 +33,18 @@ export default function LandingPagePreview({
   settings,
   mode = "preview",
   landingPageId,
+  showThankYouInitially = false,
 }: LandingPagePreviewProps) {
   const services = useMemo(() => createBrowserAppServices(), []);
+  const formControlPrefix = useId();
+  const simulated = services.runtime === "demo";
   const [fieldValues, setFieldValues] = useState<
     Record<string, string | string[]>
   >({});
   const [submitted, setSubmitted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [showThankYou, setShowThankYou] = useState(false);
+  const [submittedThankYou, setSubmittedThankYou] = useState(false);
+  const showThankYou = showThankYouInitially || submittedThankYou;
   const [hasSubscribed, setHasSubscribed] = useState(false);
   const isPublic = mode === "public" && Boolean(landingPageId);
 
@@ -48,7 +54,7 @@ export default function LandingPagePreview({
   );
 
   useEffect(() => {
-    if (!isPublic || !cookieName) {
+    if (!isPublic || simulated || !cookieName) {
       return;
     }
     const cookieValue = document.cookie
@@ -58,7 +64,7 @@ export default function LandingPagePreview({
     if (cookieValue) {
       queueMicrotask(() => setHasSubscribed(true));
     }
-  }, [cookieName, isPublic]);
+  }, [cookieName, isPublic, simulated]);
 
   const editorContent = showThankYou
     ? settings.editor?.thankYouContent
@@ -93,11 +99,15 @@ export default function LandingPagePreview({
   const formFields = resolveFormFields(content.form);
   const features = content.features?.items ?? [];
   const image = content.image;
+  const imageUrl = publicImage(image?.url, simulated);
   const galleryBlock: NonNullable<BlockContent["gallery"]> =
     content.gallery ?? {
       images: [],
     };
-  const gallery = galleryBlock.images ?? [];
+  const gallery = (galleryBlock.images ?? []).flatMap((item) => {
+    const url = publicImage(item.url, simulated);
+    return url ? [{ ...item, url, href: publicLink(item.href) }] : [];
+  });
   const galleryColumns = Math.min(4, Math.max(1, galleryBlock.columns ?? 3));
   const galleryRounded = galleryBlock.rounded ?? "small";
   const galleryCrop = galleryBlock.crop ?? "square";
@@ -113,6 +123,10 @@ export default function LandingPagePreview({
     heading: "From the studio",
     images: [],
   };
+  const instagramImages = (instagram.images ?? []).flatMap((item) => {
+    const url = publicImage(item.url, simulated);
+    return url ? [{ ...item, url, href: publicLink(item.href) }] : [];
+  });
   const featureIcons = [Zap, Shield, Smartphone];
   const ctaBackground =
     settings.incentive?.button?.backgroundColor || "#111111";
@@ -120,18 +134,18 @@ export default function LandingPagePreview({
   const ctaRadius = settings.incentive?.button?.radius || "small";
   const ctaWidth = settings.incentive?.button?.width || "full";
   const ctaSize = settings.incentive?.button?.size || "medium";
-  const successAction = settings.general?.successAction || "message";
-  const successMessage =
-    settings.general?.successMessage ||
-    "Thanks for subscribing! Check your inbox for the next steps.";
+  const successAction = simulated
+    ? "message"
+    : settings.general?.successAction || "message";
+  const successMessage = simulated
+    ? "Test signup saved in this browser. No email was sent."
+    : settings.general?.successMessage ||
+      "Thanks for subscribing! Check your inbox for the next steps.";
   const returnVisitorBehavior =
     settings.advanced?.returnVisitorBehavior || "show_form";
   const returnVisitorMessage =
     settings.advanced?.returnVisitorMessage ||
     "You are already subscribed. Stay tuned for new updates.";
-  const sendSubscriberData = Boolean(
-    settings.advanced?.sendSubscriberDataToThankYou,
-  );
   const radiusMap: Record<string, string> = {
     none: "0px",
     small: "8px",
@@ -143,17 +157,6 @@ export default function LandingPagePreview({
     medium: "10px 16px",
     large: "12px 20px",
   };
-  const analyticsConfig = useMemo(
-    () => ({
-      facebookPixelId: settings.advanced?.facebookPixelId,
-      googleAnalyticsId: settings.advanced?.googleAnalyticsId,
-    }),
-    [settings.advanced?.facebookPixelId, settings.advanced?.googleAnalyticsId],
-  );
-  const hasAnalyticsConfig = Boolean(
-    analyticsConfig.facebookPixelId || analyticsConfig.googleAnalyticsId,
-  );
-  const customHeaderCode = settings.advanced?.customHeaderCode;
   const updateFieldValue = (fieldId: string, value: string | string[]) => {
     setFieldValues((prev) => ({ ...prev, [fieldId]: value }));
   };
@@ -175,16 +178,13 @@ export default function LandingPagePreview({
     styles.backgroundAlpha,
   );
   const backgroundOverlay = pageBackground;
-  const backgroundImageUrl = styles.backgroundImageUrl?.trim();
-  const resolvedBackgroundUrl = backgroundImageUrl
-    ? resolveApiUrl(backgroundImageUrl)
-    : "";
+  const backgroundImageUrl = publicImage(styles.backgroundImageUrl, simulated);
   const previewStyle: CSSProperties = {
     backgroundColor: pageBackground,
     fontFamily: styles.bodyFont,
   };
   if (backgroundImageUrl) {
-    previewStyle.backgroundImage = `linear-gradient(${backgroundOverlay}, ${backgroundOverlay}), url(${resolvedBackgroundUrl})`;
+    previewStyle.backgroundImage = `linear-gradient(${backgroundOverlay}, ${backgroundOverlay}), url(${JSON.stringify(backgroundImageUrl)})`;
     previewStyle.backgroundSize = styles.backgroundImageSize || "cover";
     previewStyle.backgroundPosition =
       styles.backgroundImagePosition || "center";
@@ -221,7 +221,7 @@ export default function LandingPagePreview({
             className={`${wrapperClass} space-y-4 rounded-2xl border border-border p-6`}
             style={cardStyle}
           >
-            <div className="text-center text-sm text-text-muted">
+            <div role="status" className="text-center text-sm text-text-muted">
               {successMessage}
             </div>
           </section>
@@ -251,7 +251,9 @@ export default function LandingPagePreview({
           style={cardStyle}
         >
           <form className="space-y-3" onSubmit={handleSubmit}>
+            <CaptureHoneypot />
             {formFields.map((field) => {
+              const fieldControlId = `${formControlPrefix}-${field.id}`;
               if (field.type === "tags") {
                 const options =
                   field.tagOptions ??
@@ -260,15 +262,25 @@ export default function LandingPagePreview({
                 const selected = fieldValues[field.id];
                 return (
                   <div key={field.id} className="space-y-2">
-                    <label className="block text-sm font-medium text-text mb-1">
-                      {field.label}
-                    </label>
+                    {selection === "single" ? (
+                      <label
+                        htmlFor={fieldControlId}
+                        className="block text-sm font-medium text-text mb-1"
+                      >
+                        {field.label}
+                      </label>
+                    ) : (
+                      <p className="block text-sm font-medium text-text mb-1">
+                        {field.label}
+                      </p>
+                    )}
                     {options.length === 0 ? (
                       <div className="rounded-lg border border-dashed border-border bg-surface-muted px-3 py-2 text-xs text-text-muted">
                         Tag options are not configured yet.
                       </div>
                     ) : selection === "single" ? (
                       <select
+                        id={fieldControlId}
                         className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm outline-none"
                         value={typeof selected === "string" ? selected : ""}
                         onChange={(event) =>
@@ -322,14 +334,19 @@ export default function LandingPagePreview({
                   : "";
               return (
                 <div key={field.id} className="space-y-1">
-                  <label className="block text-sm font-medium text-text mb-1">
+                  <label
+                    htmlFor={fieldControlId}
+                    className="block text-sm font-medium text-text mb-1"
+                  >
                     {field.label}
                     {field.required ? (
                       <span className="ml-1 text-xs text-text-muted">*</span>
                     ) : null}
                   </label>
                   <input
+                    id={fieldControlId}
                     type={field.type === "email" ? "email" : "text"}
+                    required={field.required}
                     placeholder={field.placeholder || ""}
                     className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm outline-none"
                     value={value}
@@ -361,7 +378,9 @@ export default function LandingPagePreview({
             </div>
           </form>
           <div className="text-center text-xs text-text-muted">
-            We respect your privacy. Unsubscribe at any time.
+            {simulated
+              ? "Use a fictional address for this simulated signup."
+              : "We respect your privacy. Unsubscribe at any time."}
           </div>
         </section>
       );
@@ -375,19 +394,20 @@ export default function LandingPagePreview({
         <div className="space-y-3">
           {formFields.map((field) => (
             <div key={field.id} className="space-y-1">
-              <label className="block text-sm font-medium text-text mb-1">
+              <p className="block text-sm font-medium text-text mb-1">
                 {field.label}
-              </label>
+              </p>
               {field.type === "tags" ? (
                 <div className="rounded-lg border border-dashed border-border bg-surface-muted px-3 py-2 text-xs text-text-muted">
                   Tag selector
                 </div>
               ) : (
                 <input
+                  aria-label={field.label}
                   type={field.type === "email" ? "email" : "text"}
                   placeholder={field.placeholder || ""}
                   className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm outline-none"
-                  readOnly
+                  disabled
                 />
               )}
             </div>
@@ -396,6 +416,8 @@ export default function LandingPagePreview({
             className={ctaWidth === "full" ? "w-full" : "flex justify-center"}
           >
             <button
+              type="button"
+              disabled
               className={`font-medium transition ${ctaWidth === "full" ? "w-full" : ""}`}
               style={{
                 backgroundColor: ctaBackground,
@@ -493,10 +515,10 @@ export default function LandingPagePreview({
       case "image":
         return (
           <section className="space-y-4">
-            {image?.url ? (
+            {imageUrl ? (
               <Image
-                src={image.url}
-                alt={image.alt || ""}
+                src={imageUrl}
+                alt={image?.alt || ""}
                 width={1_200}
                 height={800}
                 className="h-[420px] w-full rounded-xl border border-border object-cover"
@@ -628,7 +650,7 @@ export default function LandingPagePreview({
               {social.platforms.map((platform, index) => (
                 <a
                   key={`${platform.label}-${index}`}
-                  href={platform.url}
+                  href={publicLink(platform.url)}
                   target="_blank"
                   rel="noreferrer"
                   className="rounded-full border border-border bg-surface px-4 py-2 text-sm text-text"
@@ -653,7 +675,7 @@ export default function LandingPagePreview({
               {links.items.map((item, index) => (
                 <a
                   key={`${item.label}-${index}`}
-                  href={item.url}
+                  href={publicLink(item.url)}
                   target="_blank"
                   rel="noreferrer"
                   className="flex items-center justify-between rounded-xl border border-border bg-surface px-4 py-3 text-sm text-text"
@@ -696,7 +718,7 @@ export default function LandingPagePreview({
                   ) : null}
                   {item.url ? (
                     <a
-                      href={item.url}
+                      href={publicLink(item.url)}
                       target="_blank"
                       rel="noreferrer"
                       className="text-xs text-text underline"
@@ -719,7 +741,7 @@ export default function LandingPagePreview({
               {instagram.heading}
             </h3>
             <div className="grid grid-cols-3 gap-3">
-              {instagram.images.map((item, index) =>
+              {instagramImages.map((item, index) =>
                 item.href ? (
                   <a
                     key={`${item.url}-${index}`}
@@ -763,11 +785,14 @@ export default function LandingPagePreview({
     }
   };
 
-  const handleSubmit = async (event: React.FormEvent) => {
+  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!landingPageId) {
+    if (!isPublic || !landingPageId) {
       return;
     }
+    const website = String(
+      new FormData(event.currentTarget).get("website") ?? "",
+    ).trim();
     const submissionPayload = buildSubmissionPayload(formFields, fieldValues);
     if (!submissionPayload.email) {
       toast.error("Email is required");
@@ -784,9 +809,8 @@ export default function LandingPagePreview({
         }
       });
 
-      const response = await services.growthContent.submitLandingPage(
-        landingPageId,
-        {
+      if (!simulated || !website) {
+        await services.growthContent.submitLandingPage(landingPageId, {
           email: submissionPayload.email,
           first_name: submissionPayload.first_name,
           last_name: submissionPayload.last_name,
@@ -794,82 +818,39 @@ export default function LandingPagePreview({
           tag_ids: submissionPayload.tag_ids,
           referrer: document.referrer || undefined,
           utm: Object.keys(utmParams).length ? utmParams : undefined,
-        },
-      );
+          website: website || undefined,
+        });
+      }
       setSubmitted(true);
+      if (website) return;
       setHasSubscribed(true);
-      if (cookieName) {
+      if (!simulated && cookieName) {
         persistSubscriptionCookie(cookieName);
       }
 
-      if (
-        successAction === "redirect_external" &&
-        settings.general?.redirectUrl
-      ) {
-        const url = new URL(
-          settings.general.redirectUrl,
-          window.location.origin,
-        );
-        if (sendSubscriberData) {
-          if (response.subscriber_id) {
-            url.searchParams.set("subscriber_id", response.subscriber_id);
-          }
-          if (submissionPayload.email) {
-            url.searchParams.set("email", submissionPayload.email);
-          }
-          if (submissionPayload.first_name) {
-            url.searchParams.set("first_name", submissionPayload.first_name);
-          }
-          if (submissionPayload.last_name) {
-            url.searchParams.set("last_name", submissionPayload.last_name);
-          }
-        }
-        window.location.assign(url.toString());
+      const destination = publicLink(settings.general?.redirectUrl);
+      if (successAction === "redirect_external" && destination) {
+        window.location.assign(destination);
         return;
       }
 
       if (successAction === "redirect_thank_you") {
-        if (sendSubscriberData) {
-          const url = new URL(window.location.href);
-          if (response.subscriber_id) {
-            url.searchParams.set("subscriber_id", response.subscriber_id);
-          }
-          if (submissionPayload.email) {
-            url.searchParams.set("email", submissionPayload.email);
-          }
-          if (submissionPayload.first_name) {
-            url.searchParams.set("first_name", submissionPayload.first_name);
-          }
-          if (submissionPayload.last_name) {
-            url.searchParams.set("last_name", submissionPayload.last_name);
-          }
-          window.history.replaceState({}, "", url.toString());
-        }
-        setShowThankYou(true);
+        setSubmittedThankYou(true);
       }
     } catch (error) {
       console.error("Landing page submission failed", error);
-      toast.error("Submission failed");
+      toast.error(
+        error instanceof Error && "status" in error && error.status === 429
+          ? "Too many signups. Please try again in a minute."
+          : "Submission failed",
+      );
     } finally {
       setIsSubmitting(false);
     }
-  };
+  }
 
   return (
     <div className="w-full" style={previewStyle}>
-      {isPublic && hasAnalyticsConfig ? (
-        <script
-          id="kit-analytics-config"
-          type="application/json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(analyticsConfig) }}
-        />
-      ) : null}
-      {isPublic && customHeaderCode ? (
-        <div dangerouslySetInnerHTML={{ __html: customHeaderCode }} />
-      ) : null}
-      {styles.customCss ? (
-        <style dangerouslySetInnerHTML={{ __html: styles.customCss }} />
-      ) : null}
       <div className="mx-auto w-full max-w-6xl space-y-16 px-6 py-12 sm:px-8 lg:px-12">
         {resolvedBlocks.map((blockId) => {
           const rendered = renderBlock(blockId);

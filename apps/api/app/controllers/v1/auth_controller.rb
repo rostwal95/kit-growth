@@ -14,28 +14,20 @@ module V1
         return render_error(code: "invalid_email", message: "Email is required", status: :bad_request)
       end
 
-      user = User.find_or_initialize_by(email: email)
+      user = find_magic_link_user(email)
       if user.new_record?
-        user.password = SecureRandom.base64(18)
+        return render json: {
+          error: { code: "validation_error", message: "Validation failed", details: user.errors }
+        }, status: :unprocessable_content
       end
 
-      if user.save
-        token = MagicLinkToken.issue_for(user, ttl: MAGIC_LINK_TTL)
-        payload = { status: "ok" }
-        if Rails.env.development? || Rails.env.test?
-          payload[:debug_token] = token
-          payload[:debug_user_id] = user.id
-        end
-        render json: payload, status: :accepted
-      else
-        render json: {
-          error: {
-            code: "validation_error",
-            message: "Validation failed",
-            details: user.errors
-          }
-        }, status: :unprocessable_entity
+      token = MagicLinkToken.issue_for(user, ttl: MAGIC_LINK_TTL)
+      payload = { status: "ok" }
+      if Rails.env.development? || Rails.env.test?
+        payload[:debug_token] = token
+        payload[:debug_user_id] = user.id
       end
+      render json: payload, status: :accepted
     end
 
     def verify_magic_link
@@ -68,6 +60,18 @@ module V1
     end
 
     private
+
+    def find_magic_link_user(email)
+      User.find_by(email: email) || User.create_or_find_by!(email: email) do |user|
+        user.password = SecureRandom.base64(18)
+      end
+    rescue ActiveRecord::RecordInvalid => error
+      # The validation can also see the competing insert before our INSERT.
+      record = error.record
+      return User.uncached { User.find_by(email: email) } || record if record.errors.of_kind?(:email, :taken)
+
+      record
+    end
 
     def normalized_email
       email = params[:email] || params.dig(:auth, :email)

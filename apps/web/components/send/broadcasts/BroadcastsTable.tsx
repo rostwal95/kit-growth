@@ -18,6 +18,7 @@ type BroadcastsTableProps = {
 
 const statusForLabel = (label: string) => {
   const normalized = label.trim().toLowerCase();
+  if (normalized === "drafts") return "draft";
   if (normalized === "published") return "sent";
   if (normalized === "processing") return "sending";
   return normalized;
@@ -127,7 +128,7 @@ export default function BroadcastsTable({
             >
               <td className="min-w-72 px-4 py-4 font-medium text-text">
                 <Link
-                  href={`/send/broadcasts/${broadcast.id}/edit`}
+                  href={`/send/broadcasts/${broadcast.id}/${broadcast.status === "draft" ? "edit" : "publish"}`}
                   className="hover:underline"
                 >
                   {broadcast.subject || broadcast.name || "Untitled Broadcast"}
@@ -152,7 +153,8 @@ export default function BroadcastsTable({
                 </span>
               </td>
               <td className="px-4 py-4 text-text-muted">
-                {broadcast.audience?.label || "All subscribers"}
+                {broadcast.audience?.label ||
+                  (broadcast.status === "draft" ? "Choose at review" : "—")}
               </td>
               <td className="px-4 py-4 text-text-muted">
                 {formatRate(broadcast.metrics?.open_rate ?? null)}

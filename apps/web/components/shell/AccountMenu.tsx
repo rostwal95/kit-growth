@@ -81,18 +81,21 @@ export default function AccountMenu({ demo = false }: { demo?: boolean }) {
         <button
           type="button"
           className="inline-flex h-10 items-center gap-2 rounded-full pl-1 pr-2 text-sm font-medium transition hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-brand/25 sm:pr-3"
-          aria-label="Account menu"
         >
           <div
-            aria-label={label || "Account"}
+            aria-hidden="true"
             className="flex h-8 w-8 items-center justify-center rounded-full bg-avatar text-xs font-bold text-text"
           >
             {getInitials(label) || "AC"}
           </div>
-          <span className="hidden text-sm font-medium text-text sm:inline">
+          <span className="sr-only text-sm font-medium text-text sm:not-sr-only">
             {label}
           </span>
-          <ChevronDown className="h-3.5 w-3.5 text-text-muted" />
+          <span className="sr-only"> account menu</span>
+          <ChevronDown
+            className="h-3.5 w-3.5 text-text-muted"
+            aria-hidden="true"
+          />
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56 p-2">

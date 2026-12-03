@@ -17,6 +17,7 @@ class Broadcast < ApplicationRecord
 
   validates :name, presence: true
   validates :subject, presence: true, unless: :draft?
+  validates :from_email, format: { with: /\A[^@,<>;[:space:][:cntrl:]]+@[^@,<>;[:space:][:cntrl:]]+\z/ }, allow_blank: true
   validates :document, presence: true
 
   private

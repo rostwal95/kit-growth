@@ -57,8 +57,9 @@ const roboto = Roboto({
 });
 
 export const metadata = {
-  title: "Kit Creator OS",
-  description: "Kit-inspired creator platform",
+  title: "Kit Growth",
+  description:
+    "An independent prototype for creator integration health and growth.",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

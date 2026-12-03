@@ -15,32 +15,36 @@ module V1
     def show
       membership = @user.workspace_memberships.includes(:workspace).find_by!(workspace_id: params[:id])
       render json: { data: WorkspaceSerializer.call(membership.workspace, role: membership.role) }
+    rescue ActiveRecord::RecordNotFound
+      render json: { error: { code: "not_found", message: "Workspace not found" } }, status: :not_found
     end
 
     def create
       workspace = Workspace.new(workspace_params)
       workspace.handle = generate_handle(workspace) if workspace.handle.blank?
-      workspace.save!
-
-      WorkspaceMembership.create!(
-        workspace: workspace,
-        user: @user,
-        role: "owner",
-        created_at: Time.current
-      )
+      Workspaces::Provisioner.call(workspace: workspace, user: @user)
 
       render json: { data: WorkspaceSerializer.call(workspace, role: "owner") }, status: :created
-    rescue ActiveRecord::RecordInvalid => e
+    rescue ActiveRecord::RecordInvalid => error
+      render_creation_error(error.record)
+    rescue ActiveRecord::RecordNotUnique => error
+      raise unless Workspaces::Provisioner.handle_conflict?(error)
+
+      workspace.errors.add(:handle, :taken)
+      render_creation_error(workspace)
+    end
+
+    private
+
+    def render_creation_error(record)
       render json: {
         error: {
           code: "validation_error",
           message: "Validation failed",
-          details: e.record.errors
+          details: record.errors
         }
-      }, status: :unprocessable_entity
+      }, status: :unprocessable_content
     end
-
-    private
 
     def set_user
       @user = @current_user

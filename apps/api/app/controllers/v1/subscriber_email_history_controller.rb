@@ -8,9 +8,12 @@ module V1
       pagination = pagination_params
       recipients = BroadcastRecipient
         .joins(send_batch: :broadcast)
-        .where(subscriber_id: @subscriber.id)
-        .select("broadcast_recipients.*, broadcasts.subject, broadcasts.sent_at, broadcast_send_batches.broadcast_id")
-        .order(Arel.sql("COALESCE(broadcasts.sent_at, broadcast_recipients.created_at) DESC"))
+        .where(subscriber_id: @subscriber.id, broadcast_send_batches: { workspace_id: @workspace.id })
+        .select(
+          "broadcast_recipients.*, broadcasts.sent_at, broadcast_send_batches.broadcast_id",
+          "COALESCE(broadcast_send_batches.approved_content->>'subject', broadcasts.subject) AS subject"
+        )
+        .order(Arel.sql("COALESCE(broadcast_recipients.delivered_at, broadcast_recipients.created_at) DESC"))
         .limit(pagination[:limit])
         .offset(pagination[:offset])
 
@@ -35,7 +38,7 @@ module V1
         broadcast_id: recipient.broadcast_id,
         subject: recipient.subject,
         status: recipient.status,
-        sent_at: (recipient.sent_at || recipient.created_at)&.iso8601
+        sent_at: recipient.status == "sent" ? (recipient.delivered_at || recipient.sent_at)&.iso8601 : nil
       }
     end
   end

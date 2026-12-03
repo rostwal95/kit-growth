@@ -29,7 +29,7 @@ module KitApi
   end
 
   class RateLimited < Error
-    def initialize(message = "Kit rate limit reached", retry_after: 1)
+    def initialize(message = "Kit rate limit reached", retry_after: nil)
       super(message, status: 429, retry_after: retry_after)
     end
 

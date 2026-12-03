@@ -494,18 +494,6 @@ export default function CreatorProfileEditor() {
     }
   };
 
-  const handleOpenProfile = () => {
-    if (!workspaceHandle) {
-      toast.error("Profile handle not available yet");
-      return;
-    }
-    const url = `${window.location.origin}/${workspaceHandle}`;
-    const opened = window.open(url, "_blank", "noopener,noreferrer");
-    if (!opened) {
-      window.location.assign(url);
-    }
-  };
-
   const handlePublish = async () => {
     if (isSaving || isLoading || isPublished) {
       return;
@@ -557,15 +545,34 @@ export default function CreatorProfileEditor() {
           </p>
         </div>
         <div className="flex flex-wrap items-center justify-end gap-1.5">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="gap-2 text-text-muted"
-            onClick={handleOpenProfile}
-          >
-            <ArrowUpRight className="h-4 w-4" />
-            Open
-          </Button>
+          {workspaceHandle ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="gap-2 text-text-muted"
+              asChild
+            >
+              <Link
+                href={`/${encodeURIComponent(workspaceHandle)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                prefetch={false}
+              >
+                <ArrowUpRight className="h-4 w-4" />
+                Open
+              </Link>
+            </Button>
+          ) : (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="gap-2 text-text-muted"
+              disabled
+            >
+              <ArrowUpRight className="h-4 w-4" />
+              Open
+            </Button>
+          )}
           <Button
             variant="ghost"
             size="sm"
@@ -682,11 +689,6 @@ export default function CreatorProfileEditor() {
                 backgroundColor: profile.design.backgroundColor,
               }}
             >
-              {profile.design.customCss ? (
-                <style
-                  dangerouslySetInnerHTML={{ __html: profile.design.customCss }}
-                />
-              ) : null}
               {/* Profile Content */}
               <div className="flex-1 flex flex-col items-center pt-20 px-8 pb-12 text-center max-w-2xl mx-auto w-full">
                 {/* Avatar */}
@@ -1055,37 +1057,6 @@ export default function CreatorProfileEditor() {
                       </div>
                     </div>
                   </div>
-                </div>
-
-                {/* Advanced */}
-                <div className="space-y-4 pt-4 border-t border-border">
-                  <div className="flex items-center justify-between">
-                    <h3 className="font-medium text-sm">Advanced</h3>
-                    <ChevronUp className="h-4 w-4 text-text-muted" />
-                  </div>
-
-                  <div className="space-y-2">
-                    <label className="text-xs font-medium text-text-muted">
-                      Custom CSS
-                    </label>
-                    <textarea
-                      value={profile.design.customCss}
-                      onChange={(e) =>
-                        updateDesign("customCss", e.target.value)
-                      }
-                      className="w-full h-24 p-3 text-xs font-mono border border-border rounded-md resize-none focus:outline-none focus:border-text-muted"
-                      placeholder="/* Enter custom CSS here */"
-                    />
-                  </div>
-
-                  <a
-                    href="https://help.kit.com/en/articles/9053606-onboarding-the-newsletter-plan"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-xs text-text-muted underline hover:text-text"
-                  >
-                    Learn how to use custom CSS with Creator Profile
-                  </a>
                 </div>
               </div>
             </div>

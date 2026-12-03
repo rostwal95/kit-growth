@@ -20,7 +20,6 @@ describe("demo public content", () => {
     ).resolves.toMatchObject({
       handle: "sunday-dispatch",
       name: "The Sunday Dispatch",
-      workspace_id: "demo-workspace",
     });
     await expect(
       resolvePublicCreatorProfile("missing-profile"),

@@ -101,7 +101,7 @@ test.describe("demo route health", () => {
 
     await page.goto("/settings/integrations");
     await page.getByRole("button", { name: "Connect Shopify" }).click();
-    await expect(page.getByText("Simulation mode")).toBeVisible();
+    await expect(page.getByRole("dialog")).toContainText("saved in this browser");
     await expect(page.getByLabel("API key")).toHaveCount(0);
     const simulateConnectionButton = page.getByRole("button", {
       name: "Simulate connection",

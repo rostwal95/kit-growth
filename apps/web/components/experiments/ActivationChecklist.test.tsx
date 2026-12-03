@@ -26,7 +26,7 @@ describe("activation checklist treatment", () => {
       "aria-valuenow",
       "100",
     );
-    expect(screen.getByRole("link", { name: /review what worked/i })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: /view growth evidence/i })).toHaveAttribute(
       "href",
       "/dashboard/insights",
     );

@@ -54,6 +54,7 @@ export default function CreateFormPage() {
           name: template.name,
           category: template.category || "Inline",
           image: template.thumbnail_url,
+          document: template.document,
         }));
         setTemplates(mapped);
       } catch {
@@ -142,14 +143,6 @@ export default function CreateFormPage() {
     }
   };
 
-  const handlePreview = (template: TemplateItem) => {
-    if (!template.image) {
-      toast.error("Preview unavailable for this template");
-      return;
-    }
-    window.open(template.image, "_blank");
-  };
-
   if (step === "template") {
     return (
       <div className="space-y-8 pb-12">
@@ -177,7 +170,6 @@ export default function CreateFormPage() {
             <TemplateGrid
               templates={filteredTemplates}
               onChoose={handleChoose}
-              onPreview={handlePreview}
             />
           )}
           {!isLoadingTemplates && filteredTemplates.length === 0 ? (

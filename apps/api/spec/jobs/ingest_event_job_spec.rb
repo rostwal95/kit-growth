@@ -36,16 +36,45 @@ RSpec.describe IngestEventJob do
   end
 
   it "rolls back the raw event when projection fails so a retry can recover" do
+    subscriber = workspace.subscribers.create!(email: "reader@example.test")
+    engagement = attributes.merge(subscriber_id: subscriber.id)
     allow(Rollups::Incrementer).to receive(:increment_for_event!).and_raise("projection failed")
 
-    expect { described_class.perform_now(**attributes) }.to raise_error("projection failed")
+    expect { described_class.perform_now(**engagement) }.to raise_error("projection failed")
     expect(Event.where(id: event_id)).not_to exist
+    expect(subscriber.reload.last_opened_at).to be_nil
 
     allow(Rollups::Incrementer).to receive(:increment_for_event!).and_call_original
-    described_class.perform_now(**attributes)
+    described_class.perform_now(**engagement)
 
     expect(Event.where(id: event_id)).to exist
     expect(DailyRollup.find_by!(workspace: workspace, metric: "broadcast_opens").value).to eq(1)
+    expect(subscriber.reload.last_opened_at).to eq(occurred_at)
+  end
+
+  it "only advances workspace-scoped engagement timestamps from newly inserted events" do
+    subscriber = workspace.subscribers.create!(email: "reader@example.test")
+    updated_at = subscriber.updated_at
+    latest_open = attributes.merge(subscriber_id: subscriber.id, occurred_at: occurred_at + 2.hours)
+    described_class.perform_now(**latest_open)
+    subscriber.update_columns(last_opened_at: nil)
+    described_class.perform_now(**latest_open)
+    expect(subscriber.reload.last_opened_at).to be_nil
+
+    described_class.perform_now(**latest_open.merge(event_id: SecureRandom.uuid, event_name: "broadcast_opened"))
+    described_class.perform_now(**latest_open.merge(event_id: SecureRandom.uuid, occurred_at: occurred_at))
+    described_class.perform_now(**latest_open.merge(event_id: SecureRandom.uuid, event_name: "broadcast_clicked",
+      occurred_at: occurred_at + 1.hour))
+    described_class.perform_now(**latest_open.merge(event_id: SecureRandom.uuid, event_name: "email_click",
+      occurred_at: occurred_at))
+    expect(subscriber.reload).to have_attributes(
+      last_opened_at: occurred_at + 2.hours, last_clicked_at: occurred_at + 1.hour, updated_at: updated_at
+    )
+
+    other_workspace = Workspace.create!(name: "Another workspace")
+    other_subscriber = other_workspace.subscribers.create!(email: "reader@example.test")
+    described_class.perform_now(**latest_open.merge(event_id: SecureRandom.uuid, subscriber_id: other_subscriber.id))
+    expect(other_subscriber.reload.last_opened_at).to be_nil
   end
 
   it "keeps stored events immutable" do
@@ -58,11 +87,13 @@ RSpec.describe IngestEventJob do
 
   it "repairs and projects a retried Cassandra event exactly once" do
     allow(EventStore).to receive(:adapter).and_return(CassandraStore::EventsRepository)
-    cassandra_attributes = attributes.merge(event_id: SecureRandom.uuid, content_id: SecureRandom.uuid)
+    subscriber = workspace.subscribers.create!(email: "reader@example.test")
+    cassandra_attributes = attributes.merge(event_id: SecureRandom.uuid, content_id: SecureRandom.uuid, subscriber_id: subscriber.id)
 
     2.times { described_class.perform_now(**cassandra_attributes) }
 
     expect(Event.where(id: cassandra_attributes[:event_id])).not_to exist
+    expect(subscriber.reload.last_opened_at).to be_nil
     expect(EventProjection.where(workspace: workspace, event_id: cassandra_attributes[:event_id]).count).to eq(1)
     dimensions = Rollups::Incrementer.dimensions_for(
       content_type: cassandra_attributes[:content_type],

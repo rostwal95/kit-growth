@@ -3,17 +3,23 @@
 import { Users } from "lucide-react";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Segment, Tag } from "@/lib/api";
 
 type AudienceBuilderProps = {
-  audienceType: "all" | "segment" | "tag";
+  audienceType: "" | "all" | "segment" | "tag";
   onAudienceTypeChange: (value: "all" | "segment" | "tag") => void;
   segments: Segment[];
   tags: Tag[];
   selectedId: string | null;
   onSelectedIdChange: (value: string | null) => void;
-  estimatedCount: number | null;
+  recipientCount: number | null;
 };
 
 export default function AudienceBuilder({
@@ -23,21 +29,29 @@ export default function AudienceBuilder({
   tags,
   selectedId,
   onSelectedIdChange,
-  estimatedCount,
+  recipientCount,
 }: AudienceBuilderProps) {
   return (
     <div className="space-y-6 rounded-xl border border-border bg-surface p-6">
       <div className="flex items-center gap-2 border-b border-border pb-4">
         <Users className="h-5 w-5 text-text-muted" />
-        <h3 className="font-semibold text-text">Who should receive this broadcast?</h3>
+        <h3 className="font-semibold text-text">
+          Who should receive this broadcast?
+        </h3>
       </div>
 
       <div className="space-y-4">
         <div className="flex items-center gap-2">
-          <RadioGroup value={audienceType} onValueChange={(value) => onAudienceTypeChange(value as "all" | "segment" | "tag")}>
+          <RadioGroup
+            aria-label="Broadcast recipients"
+            value={audienceType}
+            onValueChange={(value) =>
+              onAudienceTypeChange(value as "all" | "segment" | "tag")
+            }
+          >
             <div className="flex items-center space-x-2">
               <RadioGroupItem value="all" id="all" />
-              <Label htmlFor="all">All Subscribers</Label>
+              <Label htmlFor="all">All active subscribers</Label>
             </div>
             <div className="flex items-center space-x-2">
               <RadioGroupItem value="segment" id="segment" />
@@ -50,13 +64,20 @@ export default function AudienceBuilder({
           </RadioGroup>
         </div>
 
-        {audienceType !== "all" && (
+        {(audienceType === "segment" || audienceType === "tag") && (
           <div className="pl-6">
             <div className="text-sm text-text-muted mb-2">
-              Choose {audienceType === "segment" ? "a segment" : "a tag"} to target.
+              Choose {audienceType === "segment" ? "a segment" : "a tag"} to
+              target.
             </div>
-            <Select value={selectedId ?? ""} onValueChange={(value) => onSelectedIdChange(value || null)}>
-              <SelectTrigger className="h-9 w-full max-w-sm">
+            <Select
+              value={selectedId ?? ""}
+              onValueChange={(value) => onSelectedIdChange(value || null)}
+            >
+              <SelectTrigger
+                aria-label={`Select ${audienceType}`}
+                className="h-9 w-full max-w-sm"
+              >
                 <SelectValue placeholder={`Select ${audienceType}`} />
               </SelectTrigger>
               <SelectContent>
@@ -70,10 +91,14 @@ export default function AudienceBuilder({
           </div>
         )}
       </div>
-      
-      <div className="flex items-center justify-between rounded-md bg-surface-muted p-3">
-        <span className="text-sm font-medium text-text-muted">Estimated Recipients</span>
-        <span className="text-lg font-bold text-text">{estimatedCount ?? "—"}</span>
+
+      <div aria-live="polite" className="flex items-center justify-between rounded-md bg-surface-muted p-3">
+        <span className="text-sm font-medium text-text-muted">
+          Eligible recipients
+        </span>
+        <span className="text-lg font-bold text-text">
+          {recipientCount?.toLocaleString() ?? "—"}
+        </span>
       </div>
     </div>
   );

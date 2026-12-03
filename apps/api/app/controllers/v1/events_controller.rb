@@ -9,26 +9,23 @@ module V1
     def create
       event_id = params.require(:event_id)
       event_name = params[:event_name] || params.require(:event_type)
+      return reject_internal_event if Measurement::EventRegistry.internal?(event_name)
+
       payload = params[:properties] || params[:payload] || {}
       payload = payload.to_unsafe_h if payload.respond_to?(:to_unsafe_h)
-      workspace_id = resolve_workspace_id
-      return render_error(code: "workspace_required", message: "workspace_id is required", status: :unauthorized) if workspace_id.blank?
-
       envelope = Measurement::EventEnvelope.build!(
         event_id: event_id,
         event_name: event_name,
         schema_version: params[:schema_version] || 1,
-        workspace_id: workspace_id,
-        actor_type: params[:actor_type],
-        actor_id: params[:actor_id],
+        workspace_id: @workspace.id,
+        actor_type: "user",
+        actor_id: @current_user.id,
         subject_type: params[:subject_type],
         subject_id: params[:subject_id],
-        source: params[:source] || "api",
+        source: "api",
         subscriber_id: params[:subscriber_id],
         content_type: params[:content_type],
         content_id: params[:content_id],
-        experiment_id: params[:experiment_id],
-        variant_id: params[:variant_id],
         occurred_at: params.require(:occurred_at),
         properties: payload
       )
@@ -46,12 +43,9 @@ module V1
       day = Date.iso8601(params.require(:day))
       limit = (params[:limit] || 50).to_i
       limit = [[limit, 1].max, 500].min
-      workspace_id = resolve_workspace_id
-      return render_error(code: "workspace_required", message: "workspace_id is required", status: :unauthorized) if workspace_id.blank?
-
       events = EventStore.fetch_events(
         day: day,
-        workspace_id: workspace_id,
+        workspace_id: @workspace.id,
         limit: limit,
         subscriber_id: params[:subscriber_id],
         content_type: params[:content_type],
@@ -67,57 +61,28 @@ module V1
     end
 
     def pixel
-      workspace_id = resolve_workspace_id
-      return render_error(code: "workspace_required", message: "workspace_id is required", status: :unauthorized) if workspace_id.blank?
+      recipient = Tracking::BroadcastEngagement.find_pixel_recipient(params[:token])
+      unless recipient
+        return render_error(code: "invalid_tracking_token", message: "Tracking token is invalid", status: :forbidden)
+      end
 
-      event_type = params[:event_type] || "email_open"
-      payload = params[:properties] || {}
-      payload = payload.to_unsafe_h if payload.respond_to?(:to_unsafe_h)
-
-      occurred_at = parse_time(params[:occurred_at]) || Time.current
-      event_id = params[:event_id].presence || Measurement::EventId.deterministic(
-        workspace_id,
-        event_type,
-        params[:subscriber_id],
-        params[:content_type],
-        params[:content_id],
-        occurred_at.iso8601(6)
-      )
-
-      IngestEventJob.perform_later(
-        event_id: event_id,
-        workspace_id: workspace_id,
-        event_type: event_type,
-        payload: payload,
-        occurred_at: occurred_at,
-        source: "pixel",
-        subscriber_id: params[:subscriber_id],
-        content_type: params[:content_type],
-        content_id: params[:content_id]
-      )
+      response.headers["Cache-Control"] = "private, no-store"
+      return head :service_unavailable unless Tracking::BroadcastEngagement.enqueue_open(recipient_id: recipient.id)
 
       send_data(
         Base64.decode64("R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="),
         type: "image/gif",
         disposition: "inline"
       )
+    rescue ActiveJob::EnqueueError, RedisClient::Error => e
+      Rails.error.report(e, context: { operation: "queue_broadcast_open" })
+      head :service_unavailable
     end
 
     private
 
-    def resolve_workspace_id
-      return @workspace.id if @workspace
-
-      workspace_id = request.headers["X-Workspace-ID"] || params[:workspace_id]
-      workspace_id.presence
-    end
-
-    def parse_time(value)
-      return nil if value.blank?
-
-      Time.iso8601(value)
-    rescue ArgumentError
-      nil
+    def reject_internal_event
+      render_error(code: "internal_event", message: "This event is recorded by the server", status: :forbidden)
     end
 
     def render_error(code:, message:, status:, details: nil)

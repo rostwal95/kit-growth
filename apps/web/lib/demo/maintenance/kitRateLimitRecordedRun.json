@@ -1,0 +1,239 @@
+{
+  "contract": {
+    "baseline_revision": "9168f98db34d40b73a9eda1cdc2142c69fd61352",
+    "adapter_entrypoint_sha256": "73f1032f8234c567572dccdb9c5ff8e2c149f62e2067683138a85bf4afdcea47",
+    "evaluator_sha256": "96f288b438cfe37708db52aaf705a391dc3be45ec234a7e14a46ab164f4e732c",
+    "manifest_sha256": "f743a05ffa949e5a55d06ac89b55b3b5bf09bed5c49d52e7071b708a4e1f3490",
+    "candidate_sources": {
+      "error.rb": "4fb37e0cc55f01e1fea20af48c5b66fabeec9da3f6906833230c5fc93bb793ae",
+      "response_parser.rb": "eb981b633ad61cea6ea4668c9d3c84181928f6e33f4c38fc2d942c76702e3974",
+      "retry_policy.rb": "47a6a2c7fa3bc1ae2e04cd4277a731ff0394744fc43a3ffec57ee126d3c9a757",
+      "fixture_replay.rb": "5ef7a186648c189faff119da42356f56b755e60a8b451ee3aa36f2caf09a72db"
+    }
+  },
+  "agent": "Codex",
+  "diagnosis": "Kit returns a plain-text 429 without Retry-After. The adapter treated the missing hint as a one-second wait, causing premature retries.",
+  "repair_started_at": "2026-12-03T03:38:44.042665Z",
+  "repair_finished_at": "2026-12-03T03:39:02.245383Z",
+  "proposed_patch": "diff --git a/apps/api/app/services/kit_api/error.rb b/apps/api/app/services/kit_api/error.rb\nindex d0d54a2..5aa7c96 100644\n--- a/apps/api/app/services/kit_api/error.rb\n+++ b/apps/api/app/services/kit_api/error.rb\n@@ -29,7 +29,7 @@ module KitApi\n   end\n \n   class RateLimited < Error\n-    def initialize(message = \"Kit rate limit reached\", retry_after: 1)\n+    def initialize(message = \"Kit rate limit reached\", retry_after: nil)\n       super(message, status: 429, retry_after: retry_after)\n     end\n \ndiff --git a/apps/api/app/services/kit_api/retry_policy.rb b/apps/api/app/services/kit_api/retry_policy.rb\nindex 2dc96ad..df2377e 100644\n--- a/apps/api/app/services/kit_api/retry_policy.rb\n+++ b/apps/api/app/services/kit_api/retry_policy.rb\n@@ -4,6 +4,8 @@ require_relative \"error\"\n \n module KitApi\n   class RetryPolicy\n+    RATE_LIMIT_BASE_DELAY = 60\n+\n     attr_reader :attempts\n \n     def initialize(max_attempts: 3, base_delay: 0.05, sleeper: ->(_delay) {})\n@@ -19,7 +21,8 @@ module KitApi\n     rescue Error => e\n       raise unless e.retryable? && @attempts < @max_attempts\n \n-      @sleeper.call(e.retry_after || @base_delay * (2**(@attempts - 1)))\n+      base_delay = e.is_a?(RateLimited) ? RATE_LIMIT_BASE_DELAY : @base_delay\n+      @sleeper.call(e.retry_after || base_delay * (2**(@attempts - 1)))\n       retry\n     end\n   end",
+  "baseline": {
+    "started_at": "2026-12-03T03:45:41.827Z",
+    "elapsed_ms": 0.812,
+    "runtime": "Ruby 4.0.10",
+    "manifest_sha256": "f743a05ffa949e5a55d06ac89b55b3b5bf09bed5c49d52e7071b708a4e1f3490",
+    "sources": {
+      "error.rb": "55e2dd400ee1db5c32df5b36552f51b87968ba3f3dd7181e4cb1da480eef5562",
+      "response_parser.rb": "eb981b633ad61cea6ea4668c9d3c84181928f6e33f4c38fc2d942c76702e3974",
+      "retry_policy.rb": "447158e20fdf4d64b8ad46a5deead6e57ed8ed385e518ce4bda18ad9056b5fa3",
+      "fixture_replay.rb": "5ef7a186648c189faff119da42356f56b755e60a8b451ee3aa36f2caf09a72db"
+    },
+    "results": [
+      {
+        "id": "welcome-recovery",
+        "sha256": "c87090a7c75ea4bc43b8c1593fbc40774ea1000c83f872c7c132c870b01c0a70",
+        "passed": false,
+        "actual": {
+          "body": null,
+          "status": 429,
+          "attempts": 3,
+          "retry_delays_seconds": [
+            1,
+            1
+          ],
+          "steps": [
+            {
+              "attempt": 1,
+              "elapsed_seconds": 0,
+              "status": 429
+            },
+            {
+              "attempt": 2,
+              "elapsed_seconds": 1,
+              "status": 429
+            },
+            {
+              "attempt": 3,
+              "elapsed_seconds": 2,
+              "status": 429
+            }
+          ]
+        }
+      },
+      {
+        "id": "welcome-exhausted",
+        "sha256": "44b67354fe55d5e4a68e762952eef2265c7de3e25e9beb6b77156ca6384c84d8",
+        "passed": false,
+        "actual": {
+          "body": null,
+          "status": 429,
+          "attempts": 3,
+          "retry_delays_seconds": [
+            1,
+            1
+          ],
+          "steps": [
+            {
+              "attempt": 1,
+              "elapsed_seconds": 0,
+              "status": 429
+            },
+            {
+              "attempt": 2,
+              "elapsed_seconds": 1,
+              "status": 429
+            },
+            {
+              "attempt": 3,
+              "elapsed_seconds": 2,
+              "status": 429
+            }
+          ]
+        }
+      },
+      {
+        "id": "tag-handoff",
+        "sha256": "254ab9ab284c4ebbb1cde055e9303c3c59e125082b065a2c53eee194e5b7501d",
+        "passed": false,
+        "actual": {
+          "body": null,
+          "status": 429,
+          "attempts": 3,
+          "retry_delays_seconds": [
+            1,
+            1
+          ],
+          "steps": [
+            {
+              "attempt": 1,
+              "elapsed_seconds": 0,
+              "status": 429
+            },
+            {
+              "attempt": 2,
+              "elapsed_seconds": 1,
+              "status": 429
+            },
+            {
+              "attempt": 3,
+              "elapsed_seconds": 2,
+              "status": 429
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "candidate": {
+    "started_at": "2026-12-03T03:45:41.883Z",
+    "elapsed_ms": 0.816,
+    "runtime": "Ruby 4.0.10",
+    "manifest_sha256": "f743a05ffa949e5a55d06ac89b55b3b5bf09bed5c49d52e7071b708a4e1f3490",
+    "sources": {
+      "error.rb": "4fb37e0cc55f01e1fea20af48c5b66fabeec9da3f6906833230c5fc93bb793ae",
+      "response_parser.rb": "eb981b633ad61cea6ea4668c9d3c84181928f6e33f4c38fc2d942c76702e3974",
+      "retry_policy.rb": "47a6a2c7fa3bc1ae2e04cd4277a731ff0394744fc43a3ffec57ee126d3c9a757",
+      "fixture_replay.rb": "5ef7a186648c189faff119da42356f56b755e60a8b451ee3aa36f2caf09a72db"
+    },
+    "results": [
+      {
+        "id": "welcome-recovery",
+        "sha256": "c87090a7c75ea4bc43b8c1593fbc40774ea1000c83f872c7c132c870b01c0a70",
+        "passed": true,
+        "actual": {
+          "body": {
+            "subscriber": {
+              "id": 501
+            }
+          },
+          "status": 200,
+          "attempts": 2,
+          "retry_delays_seconds": [
+            60
+          ],
+          "steps": [
+            {
+              "attempt": 1,
+              "elapsed_seconds": 0,
+              "status": 429
+            },
+            {
+              "attempt": 2,
+              "elapsed_seconds": 60,
+              "status": 200
+            }
+          ]
+        }
+      },
+      {
+        "id": "welcome-exhausted",
+        "sha256": "44b67354fe55d5e4a68e762952eef2265c7de3e25e9beb6b77156ca6384c84d8",
+        "passed": true,
+        "actual": {
+          "body": null,
+          "status": 429,
+          "attempts": 3,
+          "retry_delays_seconds": [
+            60,
+            120
+          ],
+          "steps": [
+            {
+              "attempt": 1,
+              "elapsed_seconds": 0,
+              "status": 429
+            },
+            {
+              "attempt": 2,
+              "elapsed_seconds": 60,
+              "status": 429
+            },
+            {
+              "attempt": 3,
+              "elapsed_seconds": 180,
+              "status": 429
+            }
+          ]
+        }
+      },
+      {
+        "id": "tag-handoff",
+        "sha256": "254ab9ab284c4ebbb1cde055e9303c3c59e125082b065a2c53eee194e5b7501d",
+        "passed": true,
+        "actual": {
+          "body": {
+            "subscriber": {
+              "id": 502
+            },
+            "tag": {
+              "id": 301
+            }
+          },
+          "status": 200,
+          "attempts": 3,
+          "retry_delays_seconds": [
+            60,
+            120
+          ],
+          "steps": [
+            {
+              "attempt": 1,
+              "elapsed_seconds": 0,
+              "status": 429
+            },
+            {
+              "attempt": 2,
+              "elapsed_seconds": 60,
+              "status": 429
+            },
+            {
+              "attempt": 3,
+              "elapsed_seconds": 180,
+              "status": 200
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "evidence_digest": "bc9d9a0c05662e90daf3eaf2dfab8fff0710d2a4db6ad0c8a06383a0b47b8ff0"
+}

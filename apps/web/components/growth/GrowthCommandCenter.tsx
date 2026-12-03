@@ -58,13 +58,33 @@ export default function GrowthCommandCenter({
 }: {
   forcedState?: ForcedState;
 }) {
-  const [scenario, setScenario] =
-    useState<GrowthScenarioKey>("growing_creator");
+  const [scenario, setScenario] = useState<GrowthScenarioKey>();
   const [range, setRange] = useState<GrowthRange>("30d");
   const [report, setReport] = useState<GrowthCommandCenterData | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
-  const repository = useMemo(() => createBrowserAppServices().growth, []);
+  const [hasSent, setHasSent] = useState<boolean | null>(null);
+  const services = useMemo(() => createBrowserAppServices(), []);
+  const repository = services.growth;
+
+  useEffect(() => {
+    let active = true;
+    void services.broadcasts.list().then(
+      (broadcasts) => {
+        if (active)
+          setHasSent(
+            broadcasts.some(
+              (broadcast) =>
+                broadcast.status === "sent" || Boolean(broadcast.sent_at),
+            ),
+          );
+      },
+      () => undefined,
+    );
+    return () => {
+      active = false;
+    };
+  }, [services]);
 
   useEffect(() => {
     let active = true;
@@ -134,6 +154,22 @@ export default function GrowthCommandCenter({
   const topOpportunity = report.opportunities[0];
   const readout = report.current_readout;
   const isStale = forcedState === "stale";
+  const action = {
+    new_creator: { href: "/grow/new", label: "Set up your first capture" },
+    growing_creator: {
+      href: "/send/broadcasts/new",
+      label:
+        hasSent === null
+          ? "Draft a broadcast"
+          : hasSent
+            ? "Draft your next broadcast"
+            : "Draft your first broadcast",
+    },
+    at_risk_creator: {
+      href: "/grow/subscribers?view=inactive",
+      label: "Review inactive subscribers",
+    },
+  }[report.meta.scenario];
 
   return (
     <div
@@ -149,9 +185,11 @@ export default function GrowthCommandCenter({
             >
               Growth intelligence
             </Badge>
-            <Badge variant="outline" className="text-text-muted">
-              Illustrative scenario
-            </Badge>
+            {report.meta.illustrative ? (
+              <Badge variant="outline" className="text-text-muted">
+                Illustrative scenario
+              </Badge>
+            ) : null}
           </div>
           <h1
             id="growth-command-center-title"
@@ -168,7 +206,7 @@ export default function GrowthCommandCenter({
           <div className="text-xs font-medium text-text-muted">
             Creator scenario
             <Select
-              value={scenario}
+              value={scenario ?? report.meta.scenario}
               onValueChange={(value) =>
                 updateScenario(value as GrowthScenarioKey)
               }
@@ -397,8 +435,8 @@ export default function GrowthCommandCenter({
             </p>
           )}
           <Button asChild className="mt-6 w-full justify-between">
-            <Link href="/send/broadcasts/new">
-              Create the first audience send
+            <Link href={action.href}>
+              {action.label}
               <ArrowRight className="size-4" aria-hidden="true" />
             </Link>
           </Button>
@@ -469,12 +507,19 @@ export default function GrowthCommandCenter({
                       {variant.key}
                     </p>
                     <p className="mt-2 text-2xl font-bold">
-                      {percent(variant.conversion_rate)}
+                      {(variant.mature_exposure_count ?? variant.exposure_count) > 0
+                        ? percent(variant.conversion_rate)
+                        : "—"}
                     </p>
                     <p className="mt-1 text-xs text-text-muted">
-                      {variant.conversion_count}/{variant.exposure_count}{" "}
-                      converted
+                      {variant.conversion_count}/{variant.mature_exposure_count ?? variant.exposure_count}{" "}
+                      converted after a full observation window
                     </p>
+                    {(variant.pending_exposure_count ?? 0) > 0 ? (
+                      <p className="mt-1 text-xs text-text-muted">
+                        {variant.pending_exposure_count} awaiting their full window
+                      </p>
+                    ) : null}
                   </div>
                 ))}
               </div>

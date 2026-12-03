@@ -13,7 +13,10 @@ module V1
       tag = find_or_create_tag
       return if performed?
 
-      SubscriberTag.find_or_create_by!(subscriber: @subscriber, tag: tag)
+      SubscriberTag.insert_all(
+        [{ subscriber_id: @subscriber.id, tag_id: tag.id, created_at: Time.current }],
+        unique_by: %i[subscriber_id tag_id]
+      )
       render json: { data: TagSerializer.call(tag) }, status: :created
     end
 
@@ -42,7 +45,12 @@ module V1
         return nil
       end
 
-      @workspace.tags.find_or_create_by!(name: tag_name)
+      tags = @workspace.tags
+      tag = tags.find_by(name: tag_name)
+      return tag if tag
+
+      tags.insert_all([{ name: tag_name, created_at: Time.current }], unique_by: %i[workspace_id name])
+      tags.find_by!(name: tag_name)
     end
   end
 end

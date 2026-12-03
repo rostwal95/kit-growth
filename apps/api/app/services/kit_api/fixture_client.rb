@@ -56,12 +56,16 @@ module KitApi
       case @simulate
       when "401" then raise Unauthorized
       when "404" then raise NotFound
-      when "429" then raise RateLimited
-      when "429_once" then raise RateLimited if attempt == 1
+      when "429" then parse_rate_limit_response!
+      when "429_once" then parse_rate_limit_response! if attempt == 1
       when "500" then raise ServerError
       when "500_twice" then raise ServerError if attempt <= 2
       when "timeout" then raise TimeoutError
       end
+    end
+
+    def parse_rate_limit_response!
+      ResponseParser.call(status: 429, headers: { "content-type" => "text/plain" }, body: "Retry later")
     end
 
     def fixtures

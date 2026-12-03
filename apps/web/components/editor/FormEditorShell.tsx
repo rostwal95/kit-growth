@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import EditorTopBar from "@/components/editor/EditorTopBar";
+import PublicForm from "@/components/forms/PublicForm";
+import EmptyState from "@/components/states/EmptyState";
 import EditorCanvas from "@/components/editor/EditorCanvas";
 import ContextSidebar from "@/components/editor/RightSidebar/ContextSidebar";
 import EditorBlockPalette from "@/components/editor/EditorBlockPalette";
@@ -19,7 +21,7 @@ import {
   extractBlockIdsFromDocument,
 } from "@/lib/editorDocument";
 import { defaultSettings, mergePageSettings } from "@/lib/draftStore";
-import type { BlockContent, Draft, PageSettings } from "@/lib/draftStore";
+import type { BlockContent, PageSettings } from "@/lib/draftStore";
 import { toast } from "sonner";
 import { createBrowserAppServices } from "@/lib/services/browser";
 
@@ -41,14 +43,6 @@ const normalizeDisplayMode = (value?: string) => {
     .replace(/\s+/g, "-");
 };
 
-const isUuid = (value?: string) =>
-  Boolean(
-    value &&
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-      value,
-    ),
-  );
-
 export default function FormEditorShell({
   draftId,
   templateId,
@@ -57,7 +51,11 @@ export default function FormEditorShell({
   const router = useRouter();
   const services = useMemo(() => createBrowserAppServices(), []);
   const [formName, setFormName] = useState("Newsletter popup");
-  const [loadingDraft, setLoadingDraft] = useState(false);
+  const [loadingDraft, setLoadingDraft] = useState(
+    Boolean(draftId && draftId !== "draft"),
+  );
+  const [draftError, setDraftError] = useState(false);
+  const [published, setPublished] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [settings, setSettings] = useState<PageSettings>(defaultSettings);
   const [displayMode, setDisplayMode] = useState(() =>
@@ -72,7 +70,6 @@ export default function FormEditorShell({
   ]);
   const [selectedBlockId, setSelectedBlockId] = useState<string | null>("form");
   const [pulseBlockId, setPulseBlockId] = useState<string | null>(null);
-  const saveTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   const seededContentRef = useRef(false);
   const editorContent = settings.editor?.content ?? {};
   const pageStyles = settings.styles ?? defaultSettings.styles;
@@ -152,136 +149,47 @@ export default function FormEditorShell({
   }, [services.runtime]);
 
   useEffect(() => {
-    if (!draftId) {
-      return;
-    }
     let active = true;
-    const applyTemplate = async () => {
-      if (!templateId) {
-        return;
-      }
+    async function load() {
       try {
-        const template = await services.templates.get(templateId);
-        if (!active) {
-          return;
-        }
-        if (template.name) {
-          setFormName(template.name);
-        }
-        const templateBlocks = extractBlockIdsFromDocument(template.document);
-        if (templateBlocks.length) {
-          setCanvasBlockIds(templateBlocks);
-          setSelectedBlockId(templateBlocks[0] ?? null);
-        }
-      } catch {
-        // Ignore template fetch errors; fall back to defaults.
-      }
-    };
-
-    const loadDraft = async () => {
-      try {
-        const response = await fetch(`/api/drafts/${draftId}`);
-        if (!response.ok) {
-          await applyTemplate();
-          return false;
-        }
-        const draft = (await response.json()) as Draft;
-        if (!active) {
-          return true;
-        }
-        if (draft.name) {
-          setFormName(draft.name);
-        }
-        if (draft.blocks?.length) {
-          setCanvasBlockIds(draft.blocks);
-        }
-        if (draft.settings) {
-          setSettings(mergePageSettings(draft.settings));
-        }
-        return true;
-      } catch {
-        await applyTemplate();
-        return false;
-      }
-    };
-
-    const loadBackendForm = async () => {
-      if (services.runtime !== "demo" && !isUuid(draftId)) {
-        return false;
-      }
-      try {
-        const form = await services.growthContent.getForm(draftId);
-        if (!active) {
-          return true;
-        }
-        setFormId(form.id);
-        setFormName(form.name);
-        if (form.display_mode) {
+        if (draftId && draftId !== "draft") {
+          const form = await services.growthContent.getForm(draftId);
+          if (!active) return;
+          setFormId(form.id);
+          setFormName(form.name);
           setDisplayMode(normalizeDisplayMode(form.display_mode));
+          setPublished(form.status === "published");
+          const mergedSettings = mergePageSettings(
+            form.settings as PageSettings,
+          );
+          setSettings(mergedSettings);
+          const blocks =
+            mergedSettings.editor?.blocks ??
+            extractBlockIdsFromDocument(form.document);
+          if (blocks.length || mergedSettings.editor?.blocks) {
+            setCanvasBlockIds(blocks);
+            setSelectedBlockId(blocks[0] ?? null);
+          }
+        } else if (templateId) {
+          const template = await services.templates.get(templateId);
+          if (!active) return;
+          setFormName(template.name);
+          const blocks = extractBlockIdsFromDocument(template.document);
+          if (blocks.length) setCanvasBlockIds(blocks);
         }
-        setSettings(mergePageSettings(form.settings as PageSettings));
-        const storedBlocks = (form.settings as PageSettings | undefined)?.editor
-          ?.blocks;
-        const documentBlocks = extractBlockIdsFromDocument(form.document);
-        const nextBlocks = storedBlocks?.length ? storedBlocks : documentBlocks;
-        if (nextBlocks.length) {
-          setCanvasBlockIds(nextBlocks);
-          setSelectedBlockId(nextBlocks[0] ?? null);
-        }
-        return true;
       } catch {
-        return false;
+        if (active && draftId && draftId !== "draft") setDraftError(true);
+      } finally {
+        if (active) setLoadingDraft(false);
       }
-    };
+    }
 
-    const load = async () => {
-      setLoadingDraft(true);
-      const loadedFromBackend = await loadBackendForm();
-      if (!loadedFromBackend) {
-        setFormId(null);
-        await loadDraft();
-      }
-      if (active) {
-        setLoadingDraft(false);
-      }
-    };
-
-    load();
+    seededContentRef.current = false;
+    void load();
     return () => {
       active = false;
     };
   }, [draftId, services, templateId]);
-
-  useEffect(() => {
-    seededContentRef.current = false;
-  }, [draftId, templateId]);
-
-  useEffect(() => {
-    if (draftId || !templateId) {
-      return;
-    }
-    let active = true;
-    const loadTemplate = async () => {
-      try {
-        const template = await services.templates.get(templateId);
-        if (!active) return;
-        if (template.name) {
-          setFormName(template.name);
-        }
-        const templateBlocks = extractBlockIdsFromDocument(template.document);
-        if (templateBlocks.length) {
-          setCanvasBlockIds(templateBlocks);
-          setSelectedBlockId(templateBlocks[0] ?? null);
-        }
-      } catch {
-        // Ignore template fetch errors.
-      }
-    };
-    loadTemplate();
-    return () => {
-      active = false;
-    };
-  }, [draftId, services.templates, templateId]);
 
   useEffect(() => {
     if (seededContentRef.current || loadingDraft) {
@@ -349,78 +257,50 @@ export default function FormEditorShell({
     };
   };
 
-  const saveBackend = async () => {
-    if (!formId) {
-      return;
-    }
+  const persistDraft = async () => {
+    const payload = buildPayload();
+    if (formId) return services.growthContent.updateForm(formId, payload);
+
+    const created = await services.growthContent.createForm(payload);
+    setFormId(created.id);
+    return created;
+  };
+
+  const handleSave = async () => {
     setIsSaving(true);
     try {
-      await services.growthContent.updateForm(formId, buildPayload());
+      const form = await persistDraft();
+      if (form.id !== draftId) router.replace(`/grow/forms/${form.id}/edit`);
       toast.success("Form saved");
+    } catch {
+      toast.error("Could not save the form");
     } finally {
       setIsSaving(false);
     }
   };
 
-  const handleSave = () => {
-    if (formId) {
-      saveBackend();
-      return;
-    }
-    if (!draftId) {
-      return;
-    }
-    fetch(`/api/drafts/${draftId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        name: formName,
-        blocks: canvasBlockIds,
-        settings,
-      }),
-    }).catch(() => {});
-  };
-
-  const handlePreview = () => {
-    if (typeof window === "undefined") {
-      return;
-    }
-    const previewId = formId || (draftId && isUuid(draftId) ? draftId : null);
-    if (!previewId) {
-      toast.error("Save the form to enable preview.");
-      return;
-    }
-    const url = `${window.location.origin}/forms/${previewId}`;
-    window.open(url, "_blank", "noopener,noreferrer");
+  const buildPublishedUrl = (id: string) => {
+    const path =
+      services.runtime === "demo"
+        ? `/grow/forms/${encodeURIComponent(id)}/preview`
+        : `/forms/${encodeURIComponent(id)}`;
+    return typeof window !== "undefined"
+      ? new URL(path, window.location.origin).href
+      : path;
   };
 
   const handlePublish = async () => {
-    const payload = buildPayload();
-
-    let targetId = formId;
-    if (targetId) {
-      try {
-        await services.growthContent.updateForm(targetId, payload);
-      } catch {
-        const created = await services.growthContent.createForm(payload);
-        targetId = created.id;
-        setFormId(created.id);
-      }
-    } else {
-      const created = await services.growthContent.createForm(payload);
-      targetId = created.id;
-      setFormId(created.id);
-    }
-
-    await services.growthContent.publishForm(targetId);
-    return {};
+    const form = await persistDraft();
+    await services.growthContent.publishForm(form.id);
+    setPublished(true);
+    if (form.id !== draftId) router.replace(`/grow/forms/${form.id}/edit`);
+    return { shareUrl: buildPublishedUrl(form.id) };
   };
 
   const handleUnpublish = async () => {
-    if (!formId) {
-      throw new Error("Form is not published yet.");
-    }
+    if (!formId) throw new Error("Form is not published yet.");
     await services.growthContent.unpublishForm(formId);
+    setPublished(false);
   };
 
   const handleAddBlock = (block: EditorBlock) => {
@@ -466,56 +346,41 @@ export default function FormEditorShell({
     setSelectedBlockId(blockId);
   };
 
-  useEffect(() => {
-    if (!draftId || formId) {
-      return;
-    }
-    if (saveTimeout.current) {
-      clearTimeout(saveTimeout.current);
-    }
-    saveTimeout.current = setTimeout(() => {
-      fetch(`/api/drafts/${draftId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: formName,
-          blocks: canvasBlockIds,
-          settings,
-        }),
-      }).catch(() => {});
-    }, 500);
-    return () => {
-      if (saveTimeout.current) {
-        clearTimeout(saveTimeout.current);
-      }
-    };
-  }, [draftId, formId, formName, canvasBlockIds, settings]);
+  const shareUrl = published && formId ? buildPublishedUrl(formId) : null;
+  const embedCode =
+    shareUrl && services.runtime === "api"
+      ? `<iframe src="${shareUrl}" width="100%" height="560" style="border:0;" loading="lazy"></iframe>`
+      : null;
 
-  const shareUrl = useMemo(() => {
-    if (!formId || typeof window === "undefined") {
-      return null;
-    }
-    return `${window.location.origin}/forms/${formId}`;
-  }, [formId]);
-
-  const embedCode = useMemo(() => {
-    if (!shareUrl) {
-      return null;
-    }
-    return `<iframe src="${shareUrl}" width="100%" height="560" style="border:0;" loading="lazy"></iframe>`;
-  }, [shareUrl]);
+  if (loadingDraft) return <p role="status">Loading form…</p>;
+  if (draftError) {
+    return (
+      <EmptyState
+        title="Form unavailable"
+        body="This form could not be loaded in the current workspace."
+        primaryLabel="Back to forms"
+        primaryHref="/grow/forms"
+      />
+    );
+  }
 
   return (
     <div className="space-y-6">
       <EditorTopBar
         eyebrow="Grow · Forms"
-        pageName={loadingDraft ? "Loading draft..." : formName}
+        pageName={formName}
         onNameChange={setFormName}
         reportsTitle="Form performance"
         reportsContext={{ type: "form", id: formId }}
         onBack={() => router.back()}
         onSave={handleSave}
-        onPreview={handlePreview}
+        previewContent={
+          <PublicForm
+            form={{ id: formId ?? "draft", settings }}
+            settings={settings}
+            readOnly
+          />
+        }
         isSaving={isSaving}
         settings={settings}
         settingsTitle="Form Settings"
@@ -524,6 +389,8 @@ export default function FormEditorShell({
         onUnpublish={handleUnpublish}
         shareUrl={shareUrl}
         embedCode={embedCode}
+        published={published}
+        localPreview={services.runtime === "demo"}
       />
 
       <div className="grid gap-6 lg:grid-cols-[220px_1fr_320px]">

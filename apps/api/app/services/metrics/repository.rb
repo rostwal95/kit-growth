@@ -55,6 +55,19 @@ module Metrics
       }
     end
 
+    def activation_milestones
+      captures = [@workspace.forms, @workspace.landing_pages]
+      live_capture = captures.any? { |scope| scope.where(status: "published").exists? }
+      events = @workspace.events
+      published_event = events.where(event_type: "capture_published").exists?
+      {
+        capture_created: captures.any?(&:exists?) || published_event,
+        capture_published: live_capture || published_event,
+        history_available: EventStore.certified_for_experiments? &&
+          events.where(event_type: "workspace_created").exists? && (!live_capture || published_event)
+      }
+    end
+
     private
 
     def quality_reasons(event_count:, unknown_event_count:, invalid_schema_count:, reconciliation:, pending_certifications:)

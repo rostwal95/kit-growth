@@ -144,88 +144,99 @@ export default function DashboardOverview({
         <div className="mx-auto w-full max-w-[1600px] px-4 py-8 sm:px-6 lg:px-10">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <WelcomeGreeting />
-            {!demoRuntime ? (
-              <div className="flex flex-wrap items-center gap-3">
-                <Button variant="outline" size="sm" className="gap-2" asChild>
-                  <Link href="/dashboard/insights">
-                    Insights <BarChart3 className="h-4 w-4" />
-                  </Link>
-                </Button>
+            <div className="flex flex-wrap items-center gap-3">
+              <Button
+                asChild
+                variant={demoRuntime ? "default" : "outline"}
+                size="sm"
+              >
+                <Link href="/automations/integrations?app=welcome-sequence-health">
+                  Try Welcome Sequence Health
+                </Link>
+              </Button>
+              {!demoRuntime ? (
+                <>
+                  <Button variant="outline" size="sm" className="gap-2" asChild>
+                    <Link href="/dashboard/insights">
+                      Insights <BarChart3 className="h-4 w-4" />
+                    </Link>
+                  </Button>
 
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      size="sm"
-                      className="gap-2 bg-black text-white hover:bg-gray-800"
-                    >
-                      Create a new <ChevronDown className="h-4 w-4" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="w-56 p-2">
-                    <DropdownMenuItem
-                      asChild
-                      className="cursor-pointer gap-3 p-3"
-                    >
-                      <Link
-                        href="/send/broadcasts/new"
-                        className="flex items-center gap-3"
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        size="sm"
+                        className="gap-2 bg-black text-white hover:bg-gray-800"
                       >
-                        <Megaphone className="h-4 w-4" />
-                        <span>Broadcast</span>
-                      </Link>
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      asChild
-                      className="cursor-pointer gap-3 p-3"
-                    >
-                      <Link
-                        href="/grow/forms"
-                        className="flex items-center gap-3"
+                        Create a new <ChevronDown className="h-4 w-4" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="w-56 p-2">
+                      <DropdownMenuItem
+                        asChild
+                        className="cursor-pointer gap-3 p-3"
                       >
-                        <LayoutTemplate className="h-4 w-4" />
-                        <span>Form</span>
-                      </Link>
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      asChild
-                      className="cursor-pointer gap-3 p-3"
-                    >
-                      <Link
-                        href="/grow/landing-pages"
-                        className="flex items-center gap-3"
+                        <Link
+                          href="/send/broadcasts/new"
+                          className="flex items-center gap-3"
+                        >
+                          <Megaphone className="h-4 w-4" />
+                          <span>Broadcast</span>
+                        </Link>
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        asChild
+                        className="cursor-pointer gap-3 p-3"
                       >
-                        <PanelTop className="h-4 w-4" />
-                        <span>Landing page</span>
-                      </Link>
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      asChild
-                      className="cursor-pointer gap-3 p-3"
-                    >
-                      <Link
-                        href="/send/snippets"
-                        className="flex items-center gap-3"
+                        <Link
+                          href="/grow/forms"
+                          className="flex items-center gap-3"
+                        >
+                          <LayoutTemplate className="h-4 w-4" />
+                          <span>Form</span>
+                        </Link>
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        asChild
+                        className="cursor-pointer gap-3 p-3"
                       >
-                        <Box className="h-4 w-4" />
-                        <span>Snippet</span>
-                      </Link>
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      asChild
-                      className="cursor-pointer gap-3 p-3"
-                    >
-                      <Link
-                        href="/send/templates"
-                        className="flex items-center gap-3"
+                        <Link
+                          href="/grow/landing-pages"
+                          className="flex items-center gap-3"
+                        >
+                          <PanelTop className="h-4 w-4" />
+                          <span>Landing page</span>
+                        </Link>
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        asChild
+                        className="cursor-pointer gap-3 p-3"
                       >
-                        <FileCode className="h-4 w-4" />
-                        <span>Email template</span>
-                      </Link>
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </div>
-            ) : null}
+                        <Link
+                          href="/send/snippets"
+                          className="flex items-center gap-3"
+                        >
+                          <Box className="h-4 w-4" />
+                          <span>Snippet</span>
+                        </Link>
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        asChild
+                        className="cursor-pointer gap-3 p-3"
+                      >
+                        <Link
+                          href="/send/templates"
+                          className="flex items-center gap-3"
+                        >
+                          <FileCode className="h-4 w-4" />
+                          <span>Email template</span>
+                        </Link>
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </>
+              ) : null}
+            </div>
           </div>
         </div>
       </div>

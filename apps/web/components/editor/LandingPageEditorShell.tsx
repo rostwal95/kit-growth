@@ -1,8 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import EditorTopBar from "@/components/editor/EditorTopBar";
+import LandingPagePreview from "@/components/editor/LandingPagePreview";
+import EmptyState from "@/components/states/EmptyState";
 import EditorCanvas from "@/components/editor/EditorCanvas";
 import ContextSidebar from "@/components/editor/RightSidebar/ContextSidebar";
 import EditorBlockPalette from "@/components/editor/EditorBlockPalette";
@@ -19,7 +21,7 @@ import {
   extractBlockIdsFromDocument,
 } from "@/lib/editorDocument";
 import { defaultSettings, mergePageSettings } from "@/lib/draftStore";
-import type { BlockContent, Draft, PageSettings } from "@/lib/draftStore";
+import type { BlockContent, PageSettings } from "@/lib/draftStore";
 import { toast } from "sonner";
 import { createBrowserAppServices } from "@/lib/services/browser";
 
@@ -28,14 +30,6 @@ type LandingPageEditorShellProps = {
   templateId?: string;
 };
 
-const isUuid = (value?: string) =>
-  Boolean(
-    value &&
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-      value,
-    ),
-  );
-
 export default function LandingPageEditorShell({
   draftId,
   templateId,
@@ -43,10 +37,14 @@ export default function LandingPageEditorShell({
   const router = useRouter();
   const services = useMemo(() => createBrowserAppServices(), []);
   const [pageName, setPageName] = useState("Spring mini-course");
-  const [loadingDraft, setLoadingDraft] = useState(false);
+  const [loadingDraft, setLoadingDraft] = useState(
+    Boolean(draftId && draftId !== "draft"),
+  );
+  const [draftError, setDraftError] = useState(false);
+  const [published, setPublished] = useState(false);
   const [draftLoaded, setDraftLoaded] = useState(false);
   const [settings, setSettings] = useState<PageSettings>(defaultSettings);
-  const [pageSlug, setPageSlug] = useState<string | null>(null);
+  const [publicUrl, setPublicUrl] = useState<string | null>(null);
   const [availableTags, setAvailableTags] = useState<Tag[]>([]);
   const [pages, setPages] = useState<string[]>(["Landing page"]);
   const [activeTab, setActiveTab] = useState<string>("Landing page");
@@ -155,7 +153,6 @@ export default function LandingPageEditorShell({
   const [selectedBlockId, setSelectedBlockId] = useState<string | null>(null);
   const [pulseBlockId, setPulseBlockId] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
-  const saveTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   const seededContentRef = useRef(false);
   const [landingPageId, setLandingPageId] = useState<string | null>(null);
 
@@ -178,164 +175,57 @@ export default function LandingPageEditorShell({
   const selectedLabel = selectedBlock?.label ?? "Page background";
 
   useEffect(() => {
-    if (!draftId) {
-      return;
-    }
     let active = true;
-
-    // If creating a new draft from a template
-    if (draftId === "draft" && templateId) {
-      const loadTemplate = async () => {
-        try {
+    async function load() {
+      try {
+        if (draftId && draftId !== "draft") {
+          const page = await services.growthContent.getLandingPage(draftId);
+          if (!active) return;
+          setLandingPageId(page.id);
+          setPageName(page.name);
+          setPublicUrl(page.public_url ?? null);
+          setPublished(page.status === "published");
+          const mergedSettings = mergePageSettings(
+            page.settings as PageSettings,
+          );
+          setSettings(mergedSettings);
+          const landingBlocks =
+            mergedSettings.editor?.blocks ??
+            extractBlockIdsFromDocument(page.document);
+          const thankYouBlocks =
+            mergedSettings.editor?.thankYouBlocks ??
+            extractBlockIdsFromDocument(page.thank_you_document);
+          if (landingBlocks.length || mergedSettings.editor?.blocks) {
+            setLandingPageBlockIds(landingBlocks);
+            setSelectedBlockId(landingBlocks[0] ?? null);
+          }
+          if (thankYouBlocks.length) {
+            setThankYouPageBlockIds(thankYouBlocks);
+            setPages(["Landing page", "Thank you page"]);
+          }
+        } else if (templateId) {
           const template = await services.templates.get(templateId);
           if (!active) return;
           setPageName(template.name);
-          const templateBlocks = extractBlockIdsFromDocument(template.document);
-          if (templateBlocks.length) {
-            setLandingPageBlockIds(templateBlocks);
-          }
-          setDraftLoaded(true);
-        } catch {
+          const blocks = extractBlockIdsFromDocument(template.document);
+          if (blocks.length) setLandingPageBlockIds(blocks);
+        }
+      } catch {
+        if (active && draftId && draftId !== "draft") setDraftError(true);
+      } finally {
+        if (active) {
+          setLoadingDraft(false);
           setDraftLoaded(true);
         }
-      };
-      loadTemplate();
-      return;
+      }
     }
 
-    const applyTemplate = async () => {
-      if (!templateId) {
-        return;
-      }
-      try {
-        const template = await services.templates.get(templateId);
-        if (!active) {
-          return;
-        }
-        setPageName(template.name);
-        const templateBlocks = extractBlockIdsFromDocument(template.document);
-        if (templateBlocks.length) {
-          setLandingPageBlockIds(templateBlocks);
-        }
-      } catch {
-        // Ignore template fetch errors.
-      }
-    };
-
-    const loadDraft = async () => {
-      try {
-        const response = await fetch(`/api/drafts/${draftId}`);
-        if (!response.ok) {
-          await applyTemplate();
-          return false;
-        }
-        const draft = (await response.json()) as Draft;
-        if (!active) {
-          return true;
-        }
-        if (draft.name) {
-          setPageName(draft.name);
-        }
-        if (draft.blocks?.length) {
-          setLandingPageBlockIds(draft.blocks);
-        }
-        if (draft.settings) {
-          setSettings(mergePageSettings(draft.settings));
-        } else {
-          setSettings(defaultSettings);
-        }
-        return true;
-      } catch {
-        await applyTemplate();
-        return false;
-      }
-    };
-
-    const loadBackendPage = async () => {
-      if (services.runtime !== "demo" && !isUuid(draftId)) {
-        return false;
-      }
-      try {
-        const page = await services.growthContent.getLandingPage(draftId);
-        if (!active) {
-          return true;
-        }
-        setLandingPageId(page.id);
-        setPageName(page.name);
-        setPageSlug(page.slug ?? null);
-        setSettings(mergePageSettings(page.settings as PageSettings));
-        const editorSettings = (page.settings as PageSettings | undefined)
-          ?.editor;
-        const landingBlocks = editorSettings?.blocks?.length
-          ? editorSettings.blocks
-          : extractBlockIdsFromDocument(page.document);
-        const thankYouBlocks = editorSettings?.thankYouBlocks?.length
-          ? editorSettings.thankYouBlocks
-          : extractBlockIdsFromDocument(page.thank_you_document);
-
-        if (landingBlocks.length) {
-          setLandingPageBlockIds(landingBlocks);
-          setSelectedBlockId(landingBlocks[0] ?? null);
-        }
-        if (thankYouBlocks.length) {
-          setThankYouPageBlockIds(thankYouBlocks);
-        }
-        if (thankYouBlocks.length) {
-          setPages(["Landing page", "Thank you page"]);
-          setActiveTab("Landing page");
-        }
-        return true;
-      } catch {
-        return false;
-      }
-    };
-
-    const load = async () => {
-      setLoadingDraft(true);
-      const loadedFromBackend = await loadBackendPage();
-      if (!loadedFromBackend) {
-        setLandingPageId(null);
-        await loadDraft();
-      }
-      if (active) {
-        setLoadingDraft(false);
-        setDraftLoaded(true);
-      }
-    };
-
-    load();
+    seededContentRef.current = false;
+    void load();
     return () => {
       active = false;
     };
   }, [draftId, services, templateId]);
-
-  useEffect(() => {
-    seededContentRef.current = false;
-  }, [draftId, templateId]);
-
-  useEffect(() => {
-    if (draftId || !templateId) {
-      return;
-    }
-    let active = true;
-    const loadTemplate = async () => {
-      try {
-        const template = await services.templates.get(templateId);
-        if (!active) return;
-        setPageName(template.name);
-        const templateBlocks = extractBlockIdsFromDocument(template.document);
-        if (templateBlocks.length) {
-          setLandingPageBlockIds(templateBlocks);
-        }
-      } catch {
-        // Ignore template fetch errors.
-      }
-    };
-    loadTemplate();
-    return () => {
-      active = false;
-    };
-  }, [draftId, services.templates, templateId]);
 
   useEffect(() => {
     if (
@@ -460,198 +350,84 @@ export default function LandingPageEditorShell({
     };
   };
 
-  const saveBackend = async () => {
-    if (!landingPageId) {
-      return false;
-    }
-    setIsSaving(true);
-    try {
-      await services.growthContent.updateLandingPage(
-        landingPageId,
-        buildPayload(),
-      );
-      toast.success("Landing page saved");
-      return true;
-    } catch (error) {
-      console.error("Failed to save landing page", error);
-      return false;
-    } finally {
-      setIsSaving(false);
-    }
-  };
-
-  const saveDraft = useCallback(async () => {
-    if (!draftId || landingPageId) return;
-    setIsSaving(true);
-    try {
-      await fetch(`/api/drafts/${draftId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: pageName,
-          blocks: canvasBlockIds,
-          settings,
-        }),
-      });
-    } catch (error) {
-      console.error("Failed to save draft", error);
-    } finally {
-      setIsSaving(false);
-    }
-  }, [canvasBlockIds, draftId, landingPageId, pageName, settings]);
-
-  const handleSave = () => {
-    if (saveTimeout.current) {
-      clearTimeout(saveTimeout.current);
-    }
-    if (landingPageId) {
-      saveBackend();
-      return;
-    }
-    saveDraft();
-  };
-
-  const persistPreviewDraft = async (previewId: string) => {
+  const persistDraft = async () => {
     const payload = buildPayload();
+    if (landingPageId)
+      return services.growthContent.updateLandingPage(landingPageId, payload);
+
+    const created = await services.growthContent.createLandingPage(payload);
+    setLandingPageId(created.id);
+    return created;
+  };
+
+  const handleSave = async () => {
+    setIsSaving(true);
     try {
-      await fetch(`/api/drafts/${previewId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          type: "landing",
-          name: pageName,
-          blocks: landingPageBlockIds,
-          settings: payload.settings,
-        }),
-      });
-    } catch (error) {
-      console.error("Failed to save preview snapshot", error);
+      const page = await persistDraft();
+      if (page.id !== draftId)
+        router.replace(`/grow/landing-pages/${page.id}/edit`);
+      toast.success("Landing page saved");
+    } catch {
+      toast.error("Could not save the landing page");
+    } finally {
+      setIsSaving(false);
     }
   };
 
-  const handlePreview = async () => {
-    const fallbackSlug = settings.domain.pagePath?.trim() || null;
-    const shareUrl = buildShareUrl(pageSlug || fallbackSlug);
-    const localPreviewId =
-      landingPageId || (draftId && isUuid(draftId) ? draftId : null);
-    const localPreviewUrl = localPreviewId
-      ? `${window.location.origin}/grow/landing-pages/${localPreviewId}/preview?draft=1`
-      : null;
-    const isLocalhost = ["localhost", "127.0.0.1"].includes(
-      window.location.hostname,
-    );
-    const rawDomain = settings.domain.customDomain?.trim() || "";
-    const domain = rawDomain.split(" ")[0] || "";
-    const useLocalPreview =
-      isLocalhost || domain === "" || domain === "ck.page";
-    if (useLocalPreview && localPreviewId) {
-      await persistPreviewDraft(localPreviewId);
-    }
-    const url = useLocalPreview
-      ? localPreviewUrl || window.location.href
-      : shareUrl || window.location.href;
-    const opened = window.open(url, "_blank", "noopener,noreferrer");
-    if (!opened) {
-      window.location.assign(url);
-    }
+  const buildPublishedUrl = (id: string, publicPath?: string | null) => {
+    const path =
+      services.runtime === "demo"
+        ? `/grow/landing-pages/${encodeURIComponent(id)}/preview?published=1`
+        : publicPath;
+    return path && typeof window !== "undefined"
+      ? new URL(path, window.location.origin).href
+      : path;
   };
-
-  const buildShareUrl = useCallback(
-    (slug?: string | null) => {
-      if (!slug) {
-        return null;
-      }
-      const rawDomain = settings.domain.customDomain || "ck.page";
-      const domain = rawDomain.split(" ")[0] || "ck.page";
-      const base = domain.startsWith("http") ? domain : `https://${domain}`;
-      return `${base.replace(/\/$/, "")}/${slug}`;
-    },
-    [settings.domain.customDomain],
-  );
 
   const handlePublish = async () => {
-    const payload = buildPayload();
-
-    let targetId = landingPageId;
-    if (targetId) {
-      try {
-        await services.growthContent.updateLandingPage(targetId, payload);
-      } catch {
-        const created = await services.growthContent.createLandingPage(payload);
-        targetId = created.id;
-        setLandingPageId(created.id);
-      }
-    } else {
-      const created = await services.growthContent.createLandingPage(payload);
-      targetId = created.id;
-      setLandingPageId(created.id);
-    }
-
-    const published = await services.growthContent.publishLandingPage(targetId);
-    setPageSlug(published.slug ?? null);
-    return { shareUrl: buildShareUrl(published.slug) ?? undefined };
+    const page = await persistDraft();
+    const result = await services.growthContent.publishLandingPage(page.id);
+    setPublicUrl(result.public_url ?? null);
+    setPublished(true);
+    if (page.id !== draftId)
+      router.replace(`/grow/landing-pages/${page.id}/edit`);
+    return {
+      shareUrl: buildPublishedUrl(page.id, result.public_url) ?? undefined,
+    };
   };
 
   const handleUnpublish = async () => {
-    if (!landingPageId) {
-      throw new Error("Landing page is not published yet.");
-    }
+    if (!landingPageId) throw new Error("Landing page is not published yet.");
     await services.growthContent.unpublishLandingPage(landingPageId);
+    setPublished(false);
   };
 
-  const shareUrl = useMemo(() => {
-    const fallbackSlug = settings.domain.pagePath?.trim() || null;
-    const slug = pageSlug || fallbackSlug;
-    if (!slug) {
-      return null;
-    }
-    if (typeof window !== "undefined") {
-      const rawDomain = settings.domain.customDomain?.trim() || "";
-      const domain = rawDomain.split(" ")[0] || "";
-      const isLocalhost = ["localhost", "127.0.0.1"].includes(
-        window.location.hostname,
-      );
-      if (isLocalhost || domain === "" || domain === "ck.page") {
-        return `${window.location.origin}/p/${slug}`;
-      }
-    }
-    return buildShareUrl(slug);
-  }, [
-    buildShareUrl,
-    pageSlug,
-    settings.domain.customDomain,
-    settings.domain.pagePath,
-  ]);
+  const shareUrl =
+    published && landingPageId
+      ? buildPublishedUrl(landingPageId, publicUrl)
+      : null;
+  const embedCode =
+    shareUrl && services.runtime === "api"
+      ? `<iframe src="${shareUrl}" width="100%" height="720" style="border:0;" loading="lazy"></iframe>`
+      : null;
 
-  const embedCode = useMemo(() => {
-    if (!shareUrl) {
-      return null;
-    }
-    return `<iframe src="${shareUrl}" width="100%" height="720" style="border:0;" loading="lazy"></iframe>`;
-  }, [shareUrl]);
-
-  useEffect(() => {
-    if (!draftId || !draftLoaded || landingPageId) {
-      return;
-    }
-    if (saveTimeout.current) {
-      clearTimeout(saveTimeout.current);
-    }
-    saveTimeout.current = setTimeout(() => {
-      saveDraft();
-    }, 2000); // Increased debounce for auto-save
-    return () => {
-      if (saveTimeout.current) {
-        clearTimeout(saveTimeout.current);
-      }
-    };
-  }, [draftId, draftLoaded, landingPageId, saveDraft]);
+  if (loadingDraft) return <p role="status">Loading landing page…</p>;
+  if (draftError) {
+    return (
+      <EmptyState
+        title="Landing page unavailable"
+        body="This landing page could not be loaded in the current workspace."
+        primaryLabel="Back to landing pages"
+        primaryHref="/grow/landing-pages"
+      />
+    );
+  }
 
   return (
     <div className="space-y-6">
       <EditorTopBar
         eyebrow="Grow · Landing pages"
-        pageName={loadingDraft ? "Loading draft..." : pageName}
+        pageName={pageName}
         onNameChange={setPageName}
         activeTab={activeTab}
         onTabChange={setActiveTab}
@@ -661,7 +437,13 @@ export default function LandingPageEditorShell({
         reportsContext={{ type: "landing_page", id: landingPageId }}
         onSave={handleSave}
         onBack={() => router.back()}
-        onPreview={handlePreview}
+        previewContent={
+          <LandingPagePreview
+            name={pageName}
+            blockIds={canvasBlockIds}
+            settings={buildPayload().settings}
+          />
+        }
         isSaving={isSaving}
         settings={settings}
         settingsTitle="Landing Page Settings"
@@ -670,6 +452,8 @@ export default function LandingPageEditorShell({
         onUnpublish={handleUnpublish}
         shareUrl={shareUrl}
         embedCode={embedCode}
+        published={published}
+        localPreview={services.runtime === "demo"}
       />
 
       <div className="grid gap-6 lg:grid-cols-[220px_1fr_320px]">

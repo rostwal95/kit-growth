@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo } from "react";
+import { Suspense, useMemo } from "react";
+import { useSearchParams } from "next/navigation";
 import SubscribersWorkspace from "@/components/subscribers/SubscribersWorkspace";
 import { createBrowserAppServices } from "@/lib/services/browser";
 
@@ -10,7 +11,28 @@ export type Filter = {
   value: string;
 };
 
-export default function GrowSubscribersPage() {
+function SubscriberList() {
   const services = useMemo(() => createBrowserAppServices(), []);
-  return <SubscribersWorkspace repository={services.subscribers} />;
+  const inactive = useSearchParams().get("view") === "inactive";
+  return (
+    <SubscribersWorkspace
+      key={inactive ? "inactive" : "all"}
+      repository={services.subscribers}
+      initialInactive={inactive}
+    />
+  );
+}
+
+export default function GrowSubscribersPage() {
+  return (
+    <Suspense
+      fallback={
+        <p role="status" className="text-sm text-text-muted">
+          Loading subscribers…
+        </p>
+      }
+    >
+      <SubscriberList />
+    </Suspense>
+  );
 }

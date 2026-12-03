@@ -52,7 +52,7 @@ export default function IntegrationCard({
       <CardFooter>
         <Button
           variant={connected ? "outline" : "default"}
-          className="w-full"
+          className="w-full transition-none"
           onClick={onConnect}
           aria-label={`${connected ? "Disconnect" : "Connect"} ${name}`}
         >

@@ -3,12 +3,24 @@
 module Experiments
   class ConversionTracker
     def self.capture_published!(workspace:, content_type:, content_id:, at: Time.current)
-      track!(
-        workspace: workspace,
+      return unless EventStore.certified_for_experiments?
+
+      event_id = Measurement::EventId.deterministic("capture_published", workspace.id, content_type, content_id)
+      existing = workspace.events.where(
+        event_type: "capture_published", content_type: content_type, content_id: content_id, source: "product_action"
+      ).order(:occurred_at).first
+      return { event_id: existing.id, inserted: false, occurred_at: existing.occurred_at } if existing
+
+      IngestEventJob.perform_now(
+        event_id: event_id,
+        workspace_id: workspace.id,
         event_name: "capture_published",
+        occurred_at: at,
+        source: "product_action",
+        subject_type: "workspace",
+        subject_id: workspace.id,
         content_type: content_type,
-        content_id: content_id,
-        at: at
+        content_id: content_id
       )
     end
 

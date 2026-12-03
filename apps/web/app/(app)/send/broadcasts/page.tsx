@@ -16,7 +16,6 @@ import {
   DEMO_LATEST_BROADCAST_PERFORMANCE,
 } from "@/lib/demo/broadcasts";
 import { isDemoRuntime } from "@/lib/runtime";
-import { getServerApi } from "@/lib/serverApi";
 
 const tabs = ["All", "Drafts", "Scheduled", "Processing", "Published"];
 
@@ -52,22 +51,9 @@ export default async function BroadcastsPage({
     broadcasts = DEMO_BROADCASTS;
     summary = DEMO_BROADCAST_SUMMARY;
     performance = DEMO_LATEST_BROADCAST_PERFORMANCE;
-  } else {
-    const api = await getServerApi();
-    try {
-      [broadcasts, summary, performance] = await Promise.all([
-        api.getBroadcasts(),
-        api.getBroadcastSummary(),
-        api.getLatestBroadcastPerformance(),
-      ]);
-    } catch {
-      broadcasts = [];
-      summary = null;
-      performance = null;
-    }
   }
 
-  if (state === "empty" || broadcasts.length === 0) {
+  if (state === "empty") {
     return (
       <EmptyState
         eyebrow="Broadcasts"

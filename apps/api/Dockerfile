@@ -1,4 +1,4 @@
-FROM ruby:4.0.5
+FROM ruby:4.0.10
 
 WORKDIR /app
 
@@ -12,7 +12,7 @@ ENV BUNDLE_PATH=/bundle \
 
 # Install gems (cached if Gemfile doesn't change)
 COPY Gemfile Gemfile.lock* ./
-RUN gem install bundler -v 4.0.15 --no-document && \
+RUN gem install bundler -v 4.1.1 --no-document && \
     bundle install
 
 # Copy the app source (will be overridden by bind mount in compose for dev)

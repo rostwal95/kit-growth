@@ -138,6 +138,9 @@ session_payload=$(ruby -rjson -e 'puts({
   password: ENV["USER_PASSWORD"]
 }.to_json)')
 session_response=$(api_json POST "$API_BASE_URL/sessions" "$session_payload")
+session_access_token=$(printf "%s" "$session_response" | json_value data access_token)
+[[ -n "$session_access_token" ]] || die "The API did not issue a bearer token"
+session_header=(-H "Authorization: Bearer ${session_access_token}")
 session_user_id=$(printf "%s" "$session_response" | json_value data user id)
 workspace_id=$(printf "%s" "$session_response" | json_value data workspaces 0 id)
 workspace_handle=$(printf "%s" "$session_response" | json_value data workspaces 0 handle)
@@ -152,7 +155,7 @@ if [[ -z "$workspace_id" ]]; then
     name: ENV["WORKSPACE_NAME"],
     handle: ENV["WORKSPACE_HANDLE"]
   }.to_json)')
-  workspace_response=$(api_json POST "$API_BASE_URL/workspaces" "$workspace_payload" -H "X-User-ID: $user_id")
+  workspace_response=$(api_json POST "$API_BASE_URL/workspaces" "$workspace_payload" "${session_header[@]}")
   workspace_id=$(printf "%s" "$workspace_response" | json_value data id)
   workspace_handle=$(printf "%s" "$workspace_response" | json_value data handle)
   info "Workspace id: ${workspace_id}"
@@ -170,10 +173,10 @@ if [[ -z "${workspace_handle}" ]]; then
 fi
 info "Workspace handle: ${workspace_handle}"
 
-workspace_header=(-H "X-Workspace-ID: ${workspace_id}")
+workspace_header=("${session_header[@]}" -H "X-Workspace-ID: ${workspace_id}")
 
 log "Validating auth session"
-current_response=$(api_json GET "$API_BASE_URL/auth/current" "" -H "X-User-ID: $user_id")
+current_response=$(api_json GET "$API_BASE_URL/auth/current" "" "${session_header[@]}")
 current_user_id=$(printf "%s" "$current_response" | json_value data user id)
 if [[ -z "$current_user_id" || "$current_user_id" != "$user_id" ]]; then
   die "Auth validation failed (expected user ${user_id}, got ${current_user_id:-none})"
@@ -219,11 +222,8 @@ settings_payload=$(ruby -rjson -e 'puts({
 }.to_json)')
 api_json PATCH "$API_BASE_URL/settings" "$settings_payload" "${workspace_header[@]}" >/dev/null
 
-log "Connecting integration (Stripe)"
-integration_payload=$(ruby -rjson -e 'puts({
-  integration: { credentials: { api_key: "demo_key" } }
-}.to_json)')
-api_json POST "$API_BASE_URL/integrations/stripe/connect" "$integration_payload" "${workspace_header[@]}" >/dev/null
+log "Simulating an integration connection (Stripe)"
+api_json POST "$API_BASE_URL/integrations/stripe/connect" '{}' "${workspace_header[@]}" >/dev/null
 
 log "Creating webhook endpoint"
 webhook_payload=$(ruby -rjson -e 'puts({
@@ -388,14 +388,13 @@ puts({
 landing_response=$(api_json POST "$API_BASE_URL/landing_pages" "$landing_payload" "${workspace_header[@]}")
 landing_id=$(printf "%s" "$landing_response" | json_value data id)
 landing_publish_response=$(api_json POST "$API_BASE_URL/landing_pages/${landing_id}/publish" "" "${workspace_header[@]}")
-landing_slug=$(printf "%s" "$landing_publish_response" | json_value data slug)
+landing_url=$(printf "%s" "$landing_publish_response" | json_value data public_url)
+landing_reference="${landing_url##*/}"
 info "Landing page id: ${landing_id}"
-info "Landing page slug: ${landing_slug}"
+info "Published route: ${landing_url}"
 
 log "Recording landing page visit"
-if [[ -n "${landing_slug}" ]]; then
-  api_json GET "$API_BASE_URL/public/landing_pages/${landing_slug}" >/dev/null
-fi
+api_json GET "$API_BASE_URL/public/landing_pages/${landing_reference}" >/dev/null
 
 log "Submitting landing page signup"
 landing_submit_payload=$(TAG_ID_ONE="$tag_id" ruby -rjson -e 'puts({
@@ -412,7 +411,7 @@ landing_submission_id=$(printf "%s" "$landing_submit_response" | json_value data
 if [[ -z "$landing_submission_id" ]]; then
   die "Landing page submission failed"
 fi
-info "Landing page submission id: ${landing_submission_id}"
+info "Landing page submission receipt: ${landing_submission_id}"
 
 log "Validating landing page content"
 landing_check=$(api_json GET "$API_BASE_URL/landing_pages/${landing_id}" "" "${workspace_header[@]}")
@@ -493,7 +492,7 @@ form_submission_id=$(printf "%s" "$form_submit_response" | json_value data id)
 if [[ -z "$form_submission_id" ]]; then
   die "Form submission failed"
 fi
-info "Form submission id: ${form_submission_id}"
+info "Form submission receipt: ${form_submission_id}"
 
 log "Validating form content"
 form_check=$(api_json GET "$API_BASE_URL/forms/${form_id}" "" "${workspace_header[@]}")
@@ -652,53 +651,45 @@ broadcast_id=$(printf "%s" "$broadcast_response" | json_value id)
 info "Broadcast id: ${broadcast_id}"
 
 log "Sending broadcast"
-send_payload=$(ruby -rjson -e 'puts({
+audience_payload=$(SEGMENT_ID="$segment_id" ruby -rjson -e 'puts({
   audience: { type: "segment", id: ENV["SEGMENT_ID"] }
-}.to_json)' SEGMENT_ID="$segment_id")
-api_json POST "$API_BASE_URL/broadcasts/${broadcast_id}/send" "$send_payload" "${workspace_header[@]}" >/dev/null
+}.to_json)')
+review_response=$(api_json POST "$API_BASE_URL/broadcasts/${broadcast_id}/review" "$audience_payload" "${workspace_header[@]}")
+review_revision=$(printf "%s" "$review_response" | json_value data revision)
+[[ -n "$review_revision" ]] || die "Broadcast review did not return a revision"
+send_payload=$(REVIEW_REVISION="$review_revision" ruby -rjson -e '
+  payload = JSON.parse(ARGV.fetch(0))
+  payload["review_revision"] = ENV.fetch("REVIEW_REVISION")
+  puts payload.to_json
+' "$audience_payload")
+api_json POST "$API_BASE_URL/broadcasts/${broadcast_id}/send" "$send_payload" \
+  "${workspace_header[@]}" -H "Idempotency-Key: demo-send-${broadcast_id}" >/dev/null
 
 log "Triggering Mailpit webhook (open + click)"
-webhook_timestamp=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
-mailpit_open=$(ruby -rjson -e 'puts({
-  event: "open",
-  workspace_id: ENV["WORKSPACE_ID"],
-  broadcast_id: ENV["BROADCAST_ID"],
-  subscriber_id: ENV["SUBSCRIBER_ID"],
-  email: ENV["SUBSCRIBER_EMAIL"],
-  timestamp: ENV["OCCURRED_AT"]
-}.to_json)' WORKSPACE_ID="$workspace_id" BROADCAST_ID="$broadcast_id" SUBSCRIBER_ID="${subscriber_ids[0]}" SUBSCRIBER_EMAIL="${subscriber_emails[0]}" OCCURRED_AT="$webhook_timestamp")
-mailpit_click=$(ruby -rjson -e 'puts({
-  event: "click",
-  workspace_id: ENV["WORKSPACE_ID"],
-  broadcast_id: ENV["BROADCAST_ID"],
-  subscriber_id: ENV["SUBSCRIBER_ID"],
-  email: ENV["SUBSCRIBER_EMAIL"],
-  timestamp: ENV["OCCURRED_AT"]
-}.to_json)' WORKSPACE_ID="$workspace_id" BROADCAST_ID="$broadcast_id" SUBSCRIBER_ID="${subscriber_ids[0]}" SUBSCRIBER_EMAIL="${subscriber_emails[0]}" OCCURRED_AT="$webhook_timestamp")
-api_json POST "$API_BASE_URL/webhooks/mailpit" "$mailpit_open" >/dev/null
-api_json POST "$API_BASE_URL/webhooks/mailpit" "$mailpit_click" >/dev/null
+for attempt in {1..30}; do
+  delivered_broadcast=$(api_json GET "$API_BASE_URL/broadcasts/${broadcast_id}" "" "${workspace_header[@]}")
+  broadcast_status=$(printf "%s" "$delivered_broadcast" | json_value status)
+  [[ "$broadcast_status" == "sent" ]] && break
+  [[ "$broadcast_status" != "failed" ]] || die "Broadcast delivery failed"
+  sleep 1
+done
+[[ "$broadcast_status" == "sent" ]] || die "Broadcast delivery did not finish"
+for event_type in open click; do
+  mail_fixture=$(ruby -rjson -e 'puts({ event: ARGV[0], broadcast_id: ARGV[1], subscriber_id: ARGV[2] }.to_json)' \
+    "$event_type" "$broadcast_id" "${subscriber_ids[0]}")
+  api_json POST "$API_BASE_URL/webhooks/mailpit" "$mail_fixture" "${workspace_header[@]}" >/dev/null
+done
 info "Webhook events sent"
 
 log "Ingesting event"
-event_payload=$(ruby -rjson -e 'puts({
-  event_type: "page_view",
-  payload: { path: "/grow/landing-pages" }
+event_payload=$(FORM_ID="$form_id" ruby -rjson -rsecurerandom -rtime -e 'puts({
+  event_id: SecureRandom.uuid,
+  event_type: "capture_created",
+  occurred_at: Time.now.utc.iso8601,
+  content_type: "form",
+  content_id: ENV.fetch("FORM_ID")
 }.to_json)')
 api_json POST "$API_BASE_URL/events" "$event_payload" "${workspace_header[@]}" >/dev/null
-
-log "Recording creator profile activity"
-profile_view_payload=$(WORKSPACE_ID="$workspace_id" ruby -rjson -e 'puts({
-  event_type: "profile_view",
-  content_type: "creator_profile",
-  content_id: ENV["WORKSPACE_ID"]
-}.to_json)')
-api_json POST "$API_BASE_URL/events" "$profile_view_payload" "${workspace_header[@]}" >/dev/null
-profile_subscribe_payload=$(WORKSPACE_ID="$workspace_id" ruby -rjson -e 'puts({
-  event_type: "profile_subscribe",
-  content_type: "creator_profile",
-  content_id: ENV["WORKSPACE_ID"]
-}.to_json)')
-api_json POST "$API_BASE_URL/events" "$profile_subscribe_payload" "${workspace_header[@]}" >/dev/null
 
 log "Fetching analytics"
 start_date=$(ruby -e 'require "date"; puts (Date.today - 29).iso8601')
@@ -739,15 +730,13 @@ profile_views=$(printf "%s" "$profile_reports" | json_value data totals views)
 [[ -z "$profile_views" ]] && die "Creator profile reports missing totals.views"
 
 log "Fetching public routes"
-if [[ -n "${landing_slug}" ]]; then
-  api_json GET "$API_BASE_URL/public/landing_pages/${landing_slug}" >/dev/null
-fi
+api_json GET "$API_BASE_URL/public/landing_pages/${landing_reference}" >/dev/null
 api_json GET "$API_BASE_URL/public/forms/${form_id}" >/dev/null
 api_json GET "$API_BASE_URL/public/creator_profiles/${workspace_handle}" >/dev/null
 
 log "Logging out"
-api_json POST "$API_BASE_URL/auth/logout" "" -H "X-User-ID: $user_id" >/dev/null
-logout_status=$(curl -sS -o /dev/null -w "%{http_code}" "$API_BASE_URL/auth/current")
+api_json POST "$API_BASE_URL/auth/logout" "" "${session_header[@]}" >/dev/null
+logout_status=$(curl -sS -o /dev/null -w "%{http_code}" "$API_BASE_URL/auth/current" "${session_header[@]}")
 if [[ "$logout_status" -ne 401 ]]; then
   warn "Expected 401 after logout without a session, got ${logout_status}"
 fi
@@ -758,7 +747,7 @@ info "Password:    ${USER_PASSWORD}"
 info "Workspace:   ${workspace_id}"
 info "Workspace handle: ${workspace_handle}"
 info "Landing:     ${landing_id}"
-info "Landing slug:${landing_slug}"
+info "Landing URL: ${landing_url}"
 info "Form:        ${form_id}"
 info "Subscribers: ${#subscriber_ids[@]}"
 info "Tag:         ${tag_id}"

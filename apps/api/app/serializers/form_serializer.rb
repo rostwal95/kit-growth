@@ -2,14 +2,14 @@
 
 class FormSerializer
   class << self
-    def call(form, include_document: false)
+    def call(form, include_document: false, public_view: false)
       data = {
         id: form.id,
         workspace_id: form.workspace_id,
         name: form.name,
         status: form.status,
         display_mode: form.display_mode,
-        settings: form.settings,
+        settings: public_view ? Captures::PublicSettings.call(form.settings) : Captures::IncentiveEmail.sanitize_settings(form.settings),
         public_url: "/forms/#{form.id}",
         published_at: format_time(form.published_at),
         created_at: format_time(form.created_at),
@@ -17,6 +17,7 @@ class FormSerializer
       }
 
       data[:document] = form.document if include_document
+      data.delete(:workspace_id) if public_view
       data
     end
 

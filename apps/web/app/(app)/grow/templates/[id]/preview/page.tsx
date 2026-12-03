@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import Image from "next/image";
 import { useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import PageHeader from "@/components/shell/PageHeader";
@@ -11,6 +10,7 @@ import type { Template } from "@/lib/api";
 import { createBrowserAppServices } from "@/lib/services/browser";
 import { editorBlocks } from "@/components/editor/blocks";
 import { extractBlockIdsFromDocument } from "@/lib/editorDocument";
+import TemplateArtwork from "@/components/grow/TemplateArtwork";
 
 const blockLabelById = new Map(
   editorBlocks.map((block) => [block.id, block.label]),
@@ -88,22 +88,14 @@ export default function TemplatePreviewPage() {
       <div className="grid gap-6 lg:grid-cols-[2fr_1fr]">
         <div className="space-y-6">
           <div className="rounded-2xl border border-border bg-surface-muted p-8">
-            {template.thumbnail_url ? (
-              <div className="relative h-72 w-full overflow-hidden rounded-2xl border border-border">
-                <Image
-                  src={template.thumbnail_url}
-                  alt={`${template.name} preview`}
-                  fill
-                  sizes="(min-width: 1024px) 66vw, 100vw"
-                  className="object-cover"
-                  unoptimized
-                />
-              </div>
-            ) : (
-              <div className="flex h-72 items-center justify-center rounded-2xl border border-dashed border-border bg-surface text-sm text-text-muted">
-                No preview image available.
-              </div>
-            )}
+            <div className="relative h-72 w-full overflow-hidden rounded-2xl border border-border">
+              <TemplateArtwork
+                name={template.name}
+                image={template.thumbnail_url}
+                document={template.document}
+                sizes="(min-width: 1024px) 66vw, 100vw"
+              />
+            </div>
           </div>
           <div className="rounded-2xl border border-border bg-surface p-6 text-sm">
             <div className="text-xs uppercase tracking-[0.2em] text-text-muted">

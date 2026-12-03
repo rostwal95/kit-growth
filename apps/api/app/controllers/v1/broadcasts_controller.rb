@@ -2,7 +2,9 @@
 
 module V1
   class BroadcastsController < BaseController
-    before_action :set_broadcast, only: %i[show update destroy send_broadcast]
+    before_action :require_workspace_admin!, only: %i[review send_broadcast]
+    before_action :set_broadcast, only: %i[show update destroy review send_broadcast]
+    rescue_from Broadcasts::DeliverySettings::Unavailable, with: :delivery_unavailable
 
     def index
       broadcasts = @workspace.broadcasts.order(created_at: :desc)
@@ -22,30 +24,56 @@ module V1
     end
 
     def show
-      render json: @broadcast
+      render json: @broadcast.as_json.merge(
+        "audience" => broadcast_audiences([@broadcast.id])[@broadcast.id],
+        "can_send" => can_send_broadcast?
+      )
     end
 
     def create
-      broadcast = @workspace.broadcasts.new(broadcast_params)
+      return render_invalid_lifecycle unless draft_attributes?
+
+      broadcast = @workspace.broadcasts.new(editable_attributes)
 
       if broadcast.save
         render json: broadcast, status: :created
       else
-        render json: { errors: broadcast.errors }, status: :unprocessable_entity
+        render json: { errors: broadcast.errors }, status: :unprocessable_content
       end
     end
 
     def update
-      if @broadcast.update(broadcast_params)
-        render json: @broadcast
-      else
-        render json: { errors: @broadcast.errors }, status: :unprocessable_entity
+      return render_invalid_lifecycle unless draft_attributes?
+
+      @broadcast.with_lock do
+        if @broadcast.scheduled? && broadcast_params[:status] == "draft" && editable_attributes.empty?
+          require_workspace_admin!
+          return if performed?
+
+          cancel_schedule!
+        elsif !@broadcast.draft?
+          return render_broadcast_locked
+        elsif !@broadcast.update(editable_attributes)
+          return render json: { errors: @broadcast.errors }, status: :unprocessable_content
+        end
       end
+      render json: @broadcast.as_json.merge("can_send" => can_send_broadcast?)
     end
 
     def destroy
-      @broadcast.destroy
+      @broadcast.with_lock do
+        return render_broadcast_locked unless @broadcast.draft?
+
+        @broadcast.destroy!
+      end
       head :no_content
+    end
+
+    def review
+      snapshot = Broadcasts::Review.call(workspace: @workspace, broadcast: @broadcast, audience: resolve_audience_payload)
+      render json: { data: snapshot.as_json }
+    rescue Broadcasts::SendService::Error => e
+      render_error(code: e.code, message: e.message, status: e.status)
     end
 
     def send_broadcast
@@ -62,9 +90,11 @@ module V1
         workspace: @workspace,
         broadcast: @broadcast,
         idempotency_key: idempotency_key,
-        audience: resolve_audience_payload
+        audience: resolve_audience_payload,
+        review_revision: params[:review_revision],
+        scheduled_for: params[:scheduled_for]
       )
-      BroadcastSendBatchJob.perform_later(result.send_batch_id)
+      Broadcasts::DispatchDue.call(batch_id: result.send_batch_id)
       response.set_header("X-Idempotent-Replay", result.replayed ? "true" : "false")
       render json: result.response, status: :accepted
     rescue Broadcasts::SendService::Error => e
@@ -74,6 +104,47 @@ module V1
     end
 
     private
+
+    def can_send_broadcast?
+      @workspace_membership.role.in?(%w[owner admin])
+    end
+
+    def delivery_unavailable(error)
+      render_error(code: "broadcast_delivery_unavailable", message: error.message, status: :service_unavailable)
+    end
+
+    def draft_attributes?
+      [nil, "draft"].include?(broadcast_params[:status]) &&
+        broadcast_params[:scheduled_for].nil? && broadcast_params[:sent_at].nil?
+    end
+
+    def editable_attributes
+      broadcast_params.except(:status, :scheduled_for, :sent_at)
+    end
+
+    def cancel_schedule!
+      @broadcast.broadcast_send_batches.where(status: "queued").find_each do |batch|
+        batch.broadcast_recipients.where(status: "queued").update_all(status: "cancelled")
+        batch.update!(status: "cancelled", completed_at: Time.current)
+      end
+      @broadcast.update!(status: "draft", scheduled_for: nil)
+    end
+
+    def render_invalid_lifecycle
+      render_error(
+        code: "approval_required",
+        message: "Use the broadcast approval action to send or schedule a message",
+        status: :unprocessable_content
+      )
+    end
+
+    def render_broadcast_locked
+      render_error(
+        code: "broadcast_locked",
+        message: "Cancel the schedule before editing a broadcast",
+        status: :conflict
+      )
+    end
 
     def set_broadcast
       @broadcast = @workspace.broadcasts.find(params[:id])
@@ -96,24 +167,20 @@ module V1
     end
 
     def resolve_audience_payload
-      audience = params[:audience] || params.dig(:send, :audience) || {}
-      if audience.is_a?(ActionController::Parameters)
-        audience = audience.to_unsafe_h
-      end
-      type = audience["type"] || audience[:type] || "all_active"
-      value = audience["id"] || audience[:id]
+      audience = params[:audience]
+      nested = params[:send]
+      audience = nested[:audience] if !params.key?(:audience) && nested.is_a?(ActionController::Parameters)
+      return {} unless audience.is_a?(ActionController::Parameters)
 
-      {
-        "type" => type,
-        "id" => value
-      }.compact
+      audience.permit(:type, :id).to_h.stringify_keys
     end
 
     def broadcast_metrics(broadcast_ids)
       return {} if broadcast_ids.empty?
 
-      sent_counts = BroadcastSendBatch.where(broadcast_id: broadcast_ids).group(:broadcast_id).sum(:sent_count)
-      total_counts = BroadcastSendBatch.where(broadcast_id: broadcast_ids).group(:broadcast_id).sum(:total_recipients)
+      sent_counts = BroadcastRecipient.joins(:send_batch).where(
+        status: "sent", broadcast_send_batches: { workspace_id: @workspace.id, broadcast_id: broadcast_ids }
+      ).group("broadcast_send_batches.broadcast_id").count
 
       event_counts = Event.where(
         workspace: @workspace,
@@ -125,14 +192,12 @@ module V1
       metrics = {}
       broadcast_ids.each do |broadcast_id|
         sent = sent_counts[broadcast_id].to_i
-        total = total_counts[broadcast_id].to_i
-        denominator = sent.positive? ? sent : total
         open_count = event_counts[[broadcast_id, "email_open"]].to_i
         click_count = event_counts[[broadcast_id, "email_click"]].to_i
         metrics[broadcast_id] = {
           "sent_count" => sent,
-          "open_rate" => denominator.positive? ? (open_count.to_f / denominator).round(4) : nil,
-          "click_rate" => denominator.positive? ? (click_count.to_f / denominator).round(4) : nil
+          "open_rate" => sent.positive? ? (open_count.to_f / sent).round(4) : nil,
+          "click_rate" => sent.positive? ? (click_count.to_f / sent).round(4) : nil
         }
       end
       metrics
@@ -141,7 +206,8 @@ module V1
     def broadcast_audiences(broadcast_ids)
       return {} if broadcast_ids.empty?
 
-      batches = BroadcastSendBatch.where(broadcast_id: broadcast_ids).order(created_at: :desc)
+      batches = BroadcastSendBatch.where(workspace: @workspace, broadcast_id: broadcast_ids)
+        .where.not(status: "cancelled").order(created_at: :desc)
       latest_by_id = {}
       batches.each do |batch|
         latest_by_id[batch.broadcast_id] ||= batch
@@ -163,7 +229,7 @@ module V1
         audience = batch.audience.is_a?(Hash) ? batch.audience : {}
         type = audience["type"].to_s.presence || "all_active"
         identifier = audience["id"]
-        label = case type
+        label = audience["label"] || case type
                 when "segment"
                   name = segments[identifier] || "Segment"
                   "Segment: #{name}"

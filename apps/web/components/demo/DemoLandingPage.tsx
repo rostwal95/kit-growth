@@ -33,15 +33,12 @@ export default function DemoLandingPage() {
     <main className="min-h-screen bg-background text-foreground">
       <header className="border-b border-border bg-card/90 backdrop-blur">
         <div className="mx-auto flex w-full max-w-6xl items-center justify-between px-5 py-4 sm:px-8">
-          <Link
-            href="/"
-            className="flex items-center gap-2"
-            aria-label="Kit Builders home"
-          >
-            <span className="text-2xl font-black tracking-tighter">Kit</span>
+          <Link href="/" className="flex items-center gap-2">
+            <span className="text-2xl font-black tracking-tighter">Kit</span>{" "}
             <span className="rounded-full bg-sky-100 px-2 py-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-sky-800">
               Builders
             </span>
+            <span className="sr-only"> home</span>
           </Link>
           <div className="flex items-center gap-3">
             <div className="hidden items-center gap-2 text-xs text-muted-foreground sm:flex">
@@ -67,27 +64,27 @@ export default function DemoLandingPage() {
         <div className="absolute inset-x-0 top-0 -z-0 h-72 bg-[radial-gradient(circle_at_top,rgba(56,189,248,0.16),transparent_70%)]" />
         <div className="relative mx-auto grid w-full max-w-6xl gap-12 px-5 py-20 sm:px-8 sm:py-28 lg:grid-cols-[1.15fr_0.85fr] lg:items-center">
           <div>
-            <div className="inline-flex items-center gap-2 rounded-full border border-sky-200 bg-sky-50 px-3 py-1.5 text-xs font-semibold text-sky-900">
+            <div className="inline-flex items-center gap-2 rounded-full border border-border bg-surface-muted px-3 py-1.5 text-xs font-semibold text-text-muted">
               <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-              Interactive product-growth prototype
+              Independent prototype
             </div>
             <h1 className="mt-6 max-w-3xl text-4xl font-black tracking-[-0.04em] text-balance sm:text-6xl">
-              Turn creator momentum into measurable growth.
+              See where creator workflows break.
             </h1>
             <p className="mt-6 max-w-2xl text-lg leading-8 text-muted-foreground">
-              Explore a credential-free creator workspace that connects
-              onboarding, publishing, audience growth, experiments, and readouts
-              in one end-to-end product loop.
+              Find a missed welcome enrollment or buyer tag, review a recorded
+              agent repair, and check the outcome after replay in a sample
+              creator workspace.
             </p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
               <Button size="lg" asChild className="gap-2">
-                <Link href="/demo">
-                  Try the interactive demo
+                <Link href="/automations/integrations?app=welcome-sequence-health#reviewer-walkthrough">
+                  Start the 90-second walkthrough
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </Link>
               </Button>
               <Button size="lg" variant="outline" asChild>
-                <Link href="/dashboard">Preview the seeded dashboard</Link>
+                <Link href="/demo">Try the interactive demo</Link>
               </Button>
             </div>
             <p className="mt-4 text-xs leading-5 text-muted-foreground">
@@ -101,12 +98,12 @@ export default function DemoLandingPage() {
               <div className="flex items-center justify-between">
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-                    Creator activation
+                    Sample creator activation
                   </p>
                   <p className="mt-2 text-2xl font-bold">68.4%</p>
                 </div>
                 <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-semibold text-emerald-800">
-                  +12.6%
+                  +12.6% sample lift
                 </span>
               </div>
               <div className="mt-8 space-y-4">
@@ -115,7 +112,7 @@ export default function DemoLandingPage() {
                   ["First capture published", "68%"],
                   ["First subscriber", "51%"],
                   ["First broadcast sent", "34%"],
-                ].map(([label, value], index) => (
+                ].map(([label, value]) => (
                   <div key={label}>
                     <div className="flex items-center justify-between text-sm">
                       <span>{label}</span>
@@ -124,7 +121,7 @@ export default function DemoLandingPage() {
                     <div className="mt-2 h-2 overflow-hidden rounded-full bg-border">
                       <div
                         className="h-full rounded-full bg-sky-500"
-                        style={{ width: `${92 - index * 19}%` }}
+                        style={{ width: value }}
                       />
                     </div>
                   </div>

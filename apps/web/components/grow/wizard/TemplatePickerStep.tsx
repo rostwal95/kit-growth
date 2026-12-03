@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import type { Template } from "@/lib/api";
 import { createBrowserAppServices } from "@/lib/services/browser";
 import { toast } from "sonner";
+import TemplateArtwork from "@/components/grow/TemplateArtwork";
 
 export default function TemplatePickerStep() {
   const router = useRouter();
@@ -136,6 +137,13 @@ export default function TemplatePickerStep() {
                     : "border-border bg-surface-muted hover:border-text"
                 }`}
               >
+                <div className="relative mb-3 h-24 overflow-hidden rounded-md border border-border bg-surface">
+                  <TemplateArtwork
+                    name={template.name}
+                    image={template.thumbnail_url}
+                    document={template.document}
+                  />
+                </div>
                 <div className="text-xs uppercase tracking-[0.2em] text-text-muted">
                   {template.type}
                 </div>

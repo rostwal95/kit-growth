@@ -2,8 +2,8 @@
 
 module V1
   class FeatureFlagsController < BaseController
+    before_action :require_platform_operator!, only: :update
     before_action :set_feature_flag
-    before_action :require_workspace_admin!, only: :update
 
     def show
       render json: { data: flag_payload }

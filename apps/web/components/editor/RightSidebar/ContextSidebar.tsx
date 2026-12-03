@@ -518,21 +518,6 @@ export default function ContextSidebar({
                 </span>
               </div>
             </div>
-
-            {/* Custom CSS */}
-            <div className="space-y-2">
-              <label className="text-xs font-medium text-text-muted">
-                Custom CSS
-              </label>
-              <textarea
-                className="h-24 w-full rounded-lg border border-border bg-surface p-2 text-xs font-mono text-text focus:border-brand focus:outline-none resize-none"
-                placeholder=".my-class { ... }"
-                value={resolvedStyles.customCss}
-                onChange={(event) =>
-                  updateStyles({ customCss: event.target.value })
-                }
-              />
-            </div>
           </>
         )}
 

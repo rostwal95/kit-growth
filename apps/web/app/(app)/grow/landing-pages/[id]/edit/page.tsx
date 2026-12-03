@@ -15,10 +15,5 @@ export default async function LandingPageEditorPage({
 }: LandingPageEditorPageProps) {
   const { id } = await params;
   const { template } = await searchParams;
-  return (
-    <LandingPageEditorShell
-      draftId={id}
-      templateId={template}
-    />
-  );
+  return <LandingPageEditorShell key={id} draftId={id} templateId={template} />;
 }

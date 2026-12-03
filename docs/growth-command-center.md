@@ -1,6 +1,6 @@
 # Growth Command Center
 
-Status: Phase 6 implementation complete locally on 2026-07-03 and released to production on 2026-07-04. Post-remediation public screenshot capture remains outstanding because the managed browser cannot open the public target.
+The Growth Command Center links workspace-inferred scenarios to relevant creator workflows. The original slice shipped in the July 4, 2026 demo. [Current release evidence](deployment-runbook.md#local-release-evidence)
 
 ## Decision contract
 
@@ -12,7 +12,7 @@ The command center answers five questions in one flow:
 4. What does the current readout show?
 5. Is the underlying measurement reliable enough to act?
 
-The page is a decision surface, not another generic analytics dashboard. It puts the journey, opportunity score inputs, experiment hypothesis, limitations, and data-quality state beside one another.
+The page puts the journey, opportunity score inputs, experiment hypothesis, limitations, and data-quality state beside one another.
 
 ## Scenario model
 
@@ -22,9 +22,9 @@ Three deterministic, explicitly illustrative scenarios are available:
 - `growing_creator`: healthy activation with a first-send opportunity;
 - `at_risk_creator`: strong historical activation with weak week-four retention.
 
-API fixtures live at `apps/api/config/growth_scenarios.json`. The credential-free demo copy lives at `apps/web/lib/demo/growthScenarios.json`. Both Rails and Vitest assert that the copies are byte-equivalent as parsed JSON. This duplication is intentional because each Docker/Vercel build context is self-contained; parity tests prevent drift.
+Rails and the browser demo ship their own copy of the scenario fixtures so either build context can run independently. Rails and Vitest compare the parsed JSON values. [Rails fixtures](../apps/api/config/growth_scenarios.json) · [Demo fixtures](../apps/web/lib/demo/growthScenarios.json)
 
-Every response is labeled `illustrative: true`. The API's default scenario is inferred from the current workspace, while explicit scenario selection is available for local product exploration. No fixture is presented as observed customer evidence.
+The complete payload sets `meta.illustrative: true` for the scenario data. With no explicit selection, Rails chooses `at_risk_creator` if the latest workspace event is more than 30 days old, `growing_creator` if the workspace has subscribers or a published form, and `new_creator` otherwise. The demo defaults to its stored browser scenario. The picker allows explicit scenario exploration in both runtimes.
 
 ## Filters and calculations
 
@@ -41,7 +41,7 @@ Opportunity score is displayed with all inputs:
 reach * expected impact * confidence / effort
 ```
 
-It is a prioritization aid, not a claim of scientific certainty.
+Use the score to compare the illustrative opportunities within the selected scenario.
 
 ## Traceability
 
@@ -82,27 +82,29 @@ Invalid filters return `422 invalid_growth_query`; the API never silently substi
 
 The responsive page at `/dashboard/insights` provides:
 
-- a focused dark orientation header with scenario and window controls;
+- an orientation header with scenario and window controls;
 - outcome cards for activation, time to value, week-four retention, and illustrative revenue;
 - an accessible CSS funnel with expandable metric definitions;
 - a next-best-opportunity card exposing every score input;
 - experiment and readout cards with sample floors and limitations;
 - a semantic cohort table plus mobile card alternative;
 - a prominent data-quality state;
-- explicit loading, empty, error, permission, stale, and not-ready states;
+- loading and error states, plus empty, permission, and stale presentations that can be exercised explicitly;
 - reduced-motion-safe loading and progress behavior.
 
-The command center fetches authenticated API data in the browser in API mode, using the existing opaque token. Demo mode reads the same service contract from IndexedDB-backed deterministic fixtures and makes no network request.
+The **Next action** opens capture setup for new creators, a new broadcast for growing creators, and the inactive subscriber view for at-risk creators. The broadcast action uses send history to choose the first or next broadcast label when that history is available.
+
+The command center fetches authenticated API data in the browser in API mode. Demo mode reads the same service contract from IndexedDB-backed deterministic fixtures without a Rails or external provider request.
 
 ## Local validation loop
 
-Focused Phase 6 loop:
+Run the focused checks after a measurement or scenario change.
 
 ```bash
 make growth-check
 ```
 
-Complete local acceptance loop:
+From the running local stack, seed the workspace and run the acceptance checks.
 
 ```bash
 make seed
@@ -113,7 +115,7 @@ make validate-actions
 git diff --check
 ```
 
-Browser-capable environments should additionally run:
+Run the browser checks with Chromium installed.
 
 ```bash
 make e2e-demo
@@ -121,16 +123,13 @@ make a11y
 make visual
 ```
 
-The managed in-app browser rejects programmatic localhost inspection, but the repository Playwright suite was executed after explicit user authorization. Desktop Chromium and Pixel 7 emulation now cover navigation, filters, simulations, axe checks, responsive hit targets, and screenshots locally; the same suite will be repeated against the final public HTTPS preview.
+Playwright exercises navigation, filters, simulations, Axe checks, responsive hit targets, and screenshots on desktop Chromium and emulated Pixel 7. [Verification and release gates](deployment-runbook.md)
 
-## Acceptance evidence
+## Coverage and original acceptance evidence
 
 - API/demo fixture parity is asserted in both Rails and Vitest.
 - API request specs cover full and focused endpoints, authorization inheritance, range scaling, traceability, data quality, readout linkage, and invalid filters.
 - Component tests cover the full decision narrative, scenario changes, range recalculation, and stale-data warning.
 - The production-demo smoke now verifies `/dashboard/insights` as well as the public entry.
-- `make growth-check`: 43 API examples and 5 focused web tests passed.
-- Full regression: 102 Rails examples and 13 web tests passed.
-- Next.js production build, lint error gate, typecheck, RuboCop error gate, Brakeman, and dependency audit passed without a new finding.
-- Live authenticated Docker response returned the `growing_creator`/`7d` scenario with 30 eligible units, a score of 0.84, linked activation experiment/contract/readout, and `data_quality: ready`.
-- Local stack smoke, production-demo smoke, workflow validation, and `git diff --check` passed.
+
+The original slice passed 43 API examples and five focused web tests under `make growth-check`. Its full regression passed 102 Rails examples and 13 web tests. An authenticated local Docker response returned the `growing_creator`/`7d` scenario with 30 eligible units, a score of 0.84, a linked activation experiment, contract and readout, and `data_quality: ready`. [Current release evidence](deployment-runbook.md#local-release-evidence)

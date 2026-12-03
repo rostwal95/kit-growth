@@ -5,11 +5,9 @@ module V1
     skip_before_action :authenticate_api_user!, :set_workspace, only: :create
 
     def create
-      form = Form.find(params[:form_id])
-      @workspace = form.workspace
-
-      result = Forms::SubmissionService.call(
-        form: form,
+      form = Form.published.find(params[:form_id])
+      result = Captures::Submission.call(
+        capture: form,
         params: submission_params,
         request: request
       )
@@ -17,13 +15,12 @@ module V1
       if result.success?
         render json: {
           data: {
-            id: result.submission.id,
-            form_id: form.id,
-            subscriber_id: result.subscriber&.id,
-            occurred_at: result.submission.occurred_at&.iso8601
+            id: request.request_id,
+            form_id: form.id
           }
-        }, status: :created
+        }, status: :accepted
       else
+        response.headers["Retry-After"] = result.retry_after.to_s if result.retry_after
         render json: {
           error: {
             code: "submission_failed",
@@ -37,7 +34,7 @@ module V1
     private
 
     def submission_params
-      params.permit(:email, :first_name, :last_name, :occurred_at, :referrer, utm: {}, custom_fields: {}, tag_ids: [])
+      params.permit(:email, :first_name, :last_name, :referrer, :website, utm: {}, custom_fields: {}, tag_ids: [])
     end
   end
 end

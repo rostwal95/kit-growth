@@ -50,7 +50,7 @@ web-test:
 
 api-check: api-test
 	cd apps/api && $(BUNDLE_BIN) exec rubocop --fail-level E --display-only-fail-level-offenses
-	cd apps/api && $(BUNDLE_BIN) exec brakeman --no-pager --no-exit-on-warn
+	cd apps/api && $(BUNDLE_BIN) exec brakeman --no-pager
 	cd apps/api && $(BUNDLE_BIN) exec bundle-audit check --update
 
 api-test:
@@ -58,7 +58,7 @@ api-test:
 	cd apps/api && DATABASE_URL=$(DATABASE_URL) REDIS_URL=$(REDIS_URL) CASSANDRA_HOST=$(CASSANDRA_HOST) CASSANDRA_PORT=$(CASSANDRA_PORT) CASSANDRA_KEYSPACE=$(CASSANDRA_KEYSPACE) RAILS_ENV=test $(BUNDLE_BIN) exec rspec
 
 security:
-	cd apps/api && $(BUNDLE_BIN) exec brakeman --no-pager --no-exit-on-warn
+	cd apps/api && $(BUNDLE_BIN) exec brakeman --no-pager
 	cd apps/api && $(BUNDLE_BIN) exec bundle-audit check --update
 
 measurement-check:

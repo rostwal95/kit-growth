@@ -1,14 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import Image from "next/image";
-import { Play } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
+import WorkspacePreview from "@/components/onboarding/WorkspacePreview";
 import { api } from "@/lib/api";
 import { isDemoRuntime } from "@/lib/runtime";
 
@@ -179,7 +178,7 @@ export default function SignupPage() {
                   </label>
                   <Input
                     id="signup-name"
-                    placeholder="Lissette"
+                    placeholder="Your name"
                     className="bg-white"
                     value={signupName}
                     onChange={(event) => setSignupName(event.target.value)}
@@ -244,37 +243,9 @@ export default function SignupPage() {
         </div>
       </div>
 
-      <div className="hidden lg:flex items-center justify-center bg-[#ebe7e1] px-10 py-12">
+      <div className="flex items-center justify-center border-t border-border bg-surface-muted px-6 py-8 lg:border-l lg:border-t-0 lg:px-10 lg:py-12">
         <div className="w-full max-w-md">
-          <div className="rounded-[32px] border border-border bg-white shadow-xl p-6">
-            <div className="rounded-[28px] bg-[#dfe3e8] p-6">
-              <div className="flex items-center justify-between text-xs text-text-muted">
-                <span>Welcome video</span>
-                <span>2:14</span>
-              </div>
-              <div className="mt-6 rounded-[24px] bg-white p-4 shadow-sm">
-                <div className="relative aspect-[4/3] w-full overflow-hidden rounded-[20px] bg-surface">
-                  <Image
-                    src="/onboarding/video-preview.png"
-                    alt="Welcome video"
-                    fill
-                    sizes="(min-width: 1024px) 400px, 100vw"
-                    priority
-                    className="object-cover"
-                  />
-                </div>
-                <div className="mt-4 flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-full bg-surface">
-                    <Play className="h-4 w-4 text-text" />
-                  </div>
-                  <div>
-                    <p className="text-sm font-medium">Meet Kit</p>
-                    <p className="text-xs text-text-muted">Get started fast</p>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
+          <WorkspacePreview />
         </div>
       </div>
     </div>

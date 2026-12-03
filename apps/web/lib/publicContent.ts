@@ -3,21 +3,14 @@ import { api } from "@/lib/api";
 import { createDemoSeed } from "@/lib/demo/seed";
 import { isDemoRuntime } from "@/lib/runtime";
 
-export type PublicCreatorProfile = CreatorProfileData & {
-  workspace_id?: string | null;
-};
-
 export const resolvePublicCreatorProfile = async (
   handle: string,
-): Promise<PublicCreatorProfile | null> => {
+): Promise<CreatorProfileData | null> => {
   if (isDemoRuntime()) {
     const seed = createDemoSeed();
     if (seed.creatorProfile.handle !== handle) return null;
 
-    return {
-      ...seed.creatorProfile,
-      workspace_id: seed.dashboard.workspace.id,
-    };
+    return seed.creatorProfile;
   }
 
   try {
@@ -29,7 +22,7 @@ export const resolvePublicCreatorProfile = async (
 
 export const resolvePublicLandingPage = async (
   slug: string,
-): Promise<LandingPage | null> => {
+): Promise<Omit<LandingPage, "workspace_id"> | null> => {
   if (isDemoRuntime()) {
     return (
       createDemoSeed().landingPages.find(
@@ -46,7 +39,9 @@ export const resolvePublicLandingPage = async (
   }
 };
 
-export const resolvePublicForm = async (id: string): Promise<Form | null> => {
+export const resolvePublicForm = async (
+  id: string,
+): Promise<Omit<Form, "workspace_id"> | null> => {
   if (isDemoRuntime()) {
     return (
       createDemoSeed().forms.find(

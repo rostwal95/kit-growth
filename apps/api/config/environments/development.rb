@@ -19,14 +19,13 @@ Rails.application.configure do
   config.hosts << "localhost"
   config.hosts << "127.0.0.1"
 
-  # Do not dump schema after migrations in dev (optional)
-  config.active_record.dump_schema_after_migration = false
-
   config.action_mailer.perform_deliveries = true
   config.action_mailer.raise_delivery_errors = true
   config.action_mailer.delivery_method = :smtp
   config.action_mailer.smtp_settings = {
     address: ENV.fetch("MAILER_SMTP_HOST", "localhost"),
-    port: ENV.fetch("MAILER_SMTP_PORT", "1025").to_i
+    port: ENV.fetch("MAILER_SMTP_PORT", "1025").to_i,
+    open_timeout: 5,
+    read_timeout: 10
   }
 end

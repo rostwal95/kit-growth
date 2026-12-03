@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 class LandingPage < ApplicationRecord
+  PUBLIC_ID = /\A~([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\z/i
+
   belongs_to :workspace
   has_many :form_submissions, dependent: :nullify
 
@@ -16,6 +18,18 @@ class LandingPage < ApplicationRecord
   validates :status, presence: true
   validates :document, presence: true
   validates :slug, uniqueness: { scope: :workspace_id }, allow_nil: true
+
+  def self.find_published!(reference)
+    if (match = PUBLIC_ID.match(reference))
+      published.find(match[1])
+    else
+      published.find_by!(legacy_public_slug: reference)
+    end
+  end
+
+  def public_url
+    "/p/~#{id}"
+  end
 
   private
 

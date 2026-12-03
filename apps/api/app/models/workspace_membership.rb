@@ -4,5 +4,7 @@ class WorkspaceMembership < ApplicationRecord
   belongs_to :workspace
   belongs_to :user
 
-  validates :role, presence: true
+  VALID_ROLES = %w[owner admin member].freeze
+
+  validates :role, inclusion: { in: VALID_ROLES }
 end

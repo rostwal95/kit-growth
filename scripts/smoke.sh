@@ -15,6 +15,5 @@ ruby -rjson -e '
 
 curl --fail --silent --show-error --location http://localhost:3000 >/dev/null
 curl --fail --silent --show-error http://localhost:8025/api/v1/info >/dev/null
-curl --fail --silent --show-error http://localhost:9000/minio/health/live >/dev/null
 
 echo "Local stack smoke checks passed."

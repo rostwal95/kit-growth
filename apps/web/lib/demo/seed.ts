@@ -1,6 +1,7 @@
 import type {
   ActivationExperience,
   Broadcast,
+  BroadcastSendResult,
   CreatorProfileData,
   CreatorProfileReport,
   DashboardData,
@@ -22,6 +23,7 @@ import type {
   WorkspaceSettings,
 } from "@/lib/api";
 import { DEMO_BROADCASTS } from "@/lib/demo/broadcasts";
+import type { DemoBroadcastSchedule } from "@/lib/demo/broadcastDelivery";
 
 export const DEMO_SCHEMA_VERSION = 7;
 
@@ -43,6 +45,11 @@ export interface DemoState {
   recommendations: Recommendation[];
   recommendationStats: RecommendationAnalyticsSummary;
   broadcasts: Broadcast[];
+  broadcastSchedules?: Record<string, DemoBroadcastSchedule>;
+  broadcastSends?: Record<
+    string,
+    { fingerprint: string; result: BroadcastSendResult }
+  >;
   sequences: Sequence[];
   integrations: Integration[];
   webhookEndpoints: WebhookEndpoint[];
@@ -100,10 +107,13 @@ const createSeedSubscriber = (index: number): Subscriber => {
       (index % 12) * 3_600_000,
   ).toISOString();
   const sentCount = 4 + (index % 22);
-  const openCount = Math.min(
-    sentCount,
-    Math.floor(sentCount * (0.34 + (index % 5) * 0.07)),
-  );
+  const openCount =
+    index >= 26 && index % 13 === 0
+      ? 0
+      : Math.min(
+          sentCount,
+          Math.floor(sentCount * (0.34 + (index % 5) * 0.07)),
+        );
   const clickCount = Math.min(
     openCount,
     Math.floor(openCount * (0.08 + (index % 4) * 0.03)),
@@ -297,7 +307,11 @@ const createWorkspaceSettings = (): WorkspaceSettings => ({
   },
 });
 
-const createTemplateDocument = (name: string): Record<string, unknown> => ({
+const createTemplateDocument = (
+  name: string,
+  description = "A focused starting point for the Sunday Dispatch demo workspace.",
+  captureTemplate = false,
+): Record<string, unknown> => ({
   type: "doc",
   content: [
     {
@@ -305,45 +319,150 @@ const createTemplateDocument = (name: string): Record<string, unknown> => ({
       attrs: { level: 1 },
       content: [{ type: "text", text: name }],
     },
+    ...(captureTemplate
+      ? [
+          {
+            type: "heading",
+            attrs: { level: 2 },
+            content: [{ type: "text", text: "Hero section" }],
+          },
+        ]
+      : []),
     {
       type: "paragraph",
       content: [
         {
           type: "text",
-          text: "A focused starting point for the Sunday Dispatch demo workspace.",
+          text: description,
         },
       ],
     },
+    ...(captureTemplate
+      ? [
+          {
+            type: "heading",
+            attrs: { level: 2 },
+            content: [{ type: "text", text: "Signup form" }],
+          },
+        ]
+      : []),
   ],
 });
 
 const createTemplates = (): Template[] =>
   [
-    ["demo-form-inline", "form", "Inline", "Clean inline signup"],
-    ["demo-form-modal", "form", "Modal", "Focused modal signup"],
-    ["demo-form-slide", "form", "Slide in", "Reader welcome slide-in"],
-    ["demo-form-sticky", "form", "Sticky bar", "Newsletter sticky bar"],
+    [
+      "demo-form-inline",
+      "form",
+      "Inline",
+      "Clean inline signup",
+      "Get the next issue right in your inbox.",
+    ],
+    [
+      "demo-form-modal",
+      "form",
+      "Modal",
+      "Focused modal signup",
+      "Join the list before you go.",
+    ],
+    [
+      "demo-form-slide",
+      "form",
+      "Slide in",
+      "Reader welcome slide-in",
+      "Get our best field notes to start.",
+    ],
+    [
+      "demo-form-sticky",
+      "form",
+      "Sticky bar",
+      "Newsletter sticky bar",
+      "A short Sunday note for independent creators.",
+    ],
     [
       "demo-page-newsletter",
       "landing_page",
       "Newsletter",
       "Sunday newsletter home",
+      "Practical systems and field notes for a durable creative business.",
     ],
-    ["demo-page-guide", "landing_page", "Lead magnet", "Creator systems guide"],
-    ["demo-page-course", "landing_page", "Course", "Five-day creator course"],
-    ["demo-email-weekly", "email", "Newsletter", "Weekly field notes"],
-    ["demo-email-launch", "email", "Launch", "Product launch story"],
-    ["demo-email-welcome", "email", "Welcome", "New reader welcome"],
-  ].map(([id, type, category, name]) => ({
+    [
+      "demo-page-guide",
+      "landing_page",
+      "Lead magnet",
+      "Creator systems guide",
+      "Build a publishing rhythm you can sustain.",
+    ],
+    [
+      "demo-page-course",
+      "landing_page",
+      "Course",
+      "Five-day creator course",
+      "One short lesson a day to build your first audience.",
+    ],
+    [
+      "demo-email-weekly",
+      "email",
+      "Newsletter",
+      "Weekly field notes",
+      "Three ideas from this week in the studio.",
+    ],
+    [
+      "demo-email-launch",
+      "email",
+      "Launch",
+      "Product launch story",
+      "Here’s what I made and why I made it.",
+    ],
+    [
+      "demo-email-welcome",
+      "email",
+      "Welcome",
+      "New reader welcome",
+      "Thanks for joining The Sunday Dispatch.",
+    ],
+  ].map(([id, type, category, name, description]) => ({
     id,
     workspace_id: "demo-workspace",
     type,
     category,
     name,
-    thumbnail_url: "/onboarding/video-preview.png",
-    document: createTemplateDocument(name),
+    thumbnail_url: null,
+    document: createTemplateDocument(name, description, type !== "email"),
     created_at: "2026-06-01T12:00:00.000Z",
   }));
+
+export const normalizeSeededTemplatePreviews = (
+  state: DemoState,
+): DemoState => {
+  const legacyPoster = "/onboarding/video-preview.png";
+  if (
+    !state.templates?.some(
+      (template) => template.thumbnail_url === legacyPoster,
+    )
+  ) {
+    return state;
+  }
+  const fixtures = new Map(
+    createTemplates().map((template) => [template.id, template]),
+  );
+  return {
+    ...state,
+    templates: state.templates.map((template) => {
+      const fixture = fixtures.get(template.id);
+      if (!fixture || template.thumbnail_url !== legacyPoster) return template;
+
+      const usesLegacyDocument =
+        JSON.stringify(template.document) ===
+        JSON.stringify(createTemplateDocument(fixture.name));
+      return {
+        ...template,
+        thumbnail_url: fixture.thumbnail_url,
+        document: usesLegacyDocument ? fixture.document : template.document,
+      };
+    }),
+  };
+};
 
 const createSequences = (): Sequence[] => [
   {

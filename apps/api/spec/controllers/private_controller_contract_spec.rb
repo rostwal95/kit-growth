@@ -11,7 +11,8 @@ RSpec.describe "Private controller contract" do
     RecommendationAnalyticsController RetentionSimulationsController
     RecommendationsController SegmentsController SequencesController SettingsController SubscriberEmailHistoryController
     SubscriberPurchasesController SubscriberSegmentsController SubscriberTagsController SubscribersController
-    TagsController TemplatesController UnsplashController WebhookEndpointsController WorkspaceMembershipsController
+    TagsController TemplatesController UnsplashController WebhookEndpointsController WelcomeSequenceHealthController
+    WorkspaceMembershipsController
   ]
 
   private_controllers.each do |controller_name|

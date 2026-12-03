@@ -2,8 +2,8 @@
 
 module V1
   class ExperimentsController < BaseController
+    before_action :require_platform_operator!, only: %i[update lifecycle]
     before_action :set_experiment, except: :index
-    before_action :require_workspace_admin!, only: %i[update lifecycle]
 
     def index
       render json: { data: Experiment.order(:key).map { |experiment| experiment_payload(experiment) } }

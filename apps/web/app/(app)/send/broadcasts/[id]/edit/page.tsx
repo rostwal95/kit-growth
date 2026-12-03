@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useMemo, use } from "react";
 import type { Editor } from "@tiptap/react";
-import { ArrowLeft, Eye, Loader2, Save } from "lucide-react";
+import { ArrowLeft, Loader2, Save } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -104,24 +104,24 @@ export default function BroadcastEditorPage({
   }
 
   return (
-    <div className="flex h-screen flex-col bg-bg">
+    <div className="flex min-w-0 flex-col bg-bg lg:h-screen">
       {/* Top Bar */}
-      <div className="flex h-14 items-center justify-between border-b border-border bg-surface px-4">
-        <div className="flex items-center gap-4">
-          <Link
-            href="/send/broadcasts"
-            className="text-text-muted hover:text-text"
-          >
-            <ArrowLeft className="h-4 w-4" />
-          </Link>
-          <div className="flex items-center gap-2 text-sm">
-            <span className="text-text-muted">Broadcasts</span>
-            <span className="text-text-muted">/</span>
-            <span className="font-medium text-text">{broadcast.name}</span>
+      <div className="flex flex-col gap-2 border-b border-border bg-surface px-3 py-2 sm:flex-row sm:items-center sm:justify-between sm:px-4">
+        <div className="flex min-w-0 items-center gap-2">
+          <Button asChild variant="ghost" size="icon-sm">
+            <Link href="/send/broadcasts" aria-label="Back to broadcasts">
+              <ArrowLeft aria-hidden="true" />
+            </Link>
+          </Button>
+          <div className="flex min-w-0 items-center gap-2 text-sm">
+            <span className="hidden text-text-muted lg:inline">Broadcasts /</span>
+            <span className="truncate font-medium text-text">
+              {broadcast.name}
+            </span>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
           <Button
             variant="ghost"
             size="sm"
@@ -131,11 +131,12 @@ export default function BroadcastEditorPage({
             <Save className="mr-2 h-4 w-4" />
             {isSaving ? "Saving..." : "Save"}
           </Button>
-          <Button variant="outline" size="sm">
-            <Eye className="mr-2 h-4 w-4" />
-            Preview
-          </Button>
-          <Button size="sm" onClick={handleNext} disabled={isSaving}>
+          <Button
+            className="ml-auto"
+            size="sm"
+            onClick={handleNext}
+            disabled={isSaving}
+          >
             Next
             <ArrowLeft className="ml-2 h-4 w-4 rotate-180" />
           </Button>
@@ -143,10 +144,10 @@ export default function BroadcastEditorPage({
       </div>
 
       {/* Main Editor Area */}
-      <div className="flex flex-1 overflow-hidden">
-        <div className="flex flex-1 flex-col">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col lg:flex-row lg:overflow-hidden">
+        <div className="flex min-w-0 flex-1 flex-col">
           <SubjectLineInput value={subject} onChange={setSubject} />
-          <div className="flex-1 overflow-hidden bg-surface-muted/30 p-8">
+          <div className="flex-1 overflow-hidden bg-surface-muted/30 p-2 sm:p-4 lg:p-8">
             <div
               className="mx-auto flex h-full max-w-3xl flex-col overflow-hidden rounded-xl border border-border shadow-sm"
               style={{ backgroundColor: canvasBackground }}
@@ -167,6 +168,7 @@ export default function BroadcastEditorPage({
           </div>
         </div>
         <EditorSidebar
+          className="h-auto w-full border-t border-l-0 lg:h-full lg:w-80 lg:shrink-0 lg:border-t-0 lg:border-l"
           editor={editor}
           backgroundColor={canvasBackground}
           onBackgroundColorChange={setCanvasBackground}

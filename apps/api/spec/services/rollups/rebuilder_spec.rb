@@ -25,4 +25,12 @@ RSpec.describe Rollups::Rebuilder do
     expect(result.fetch(:consistent)).to be(true)
     expect(DailyRollup.find_by!(workspace: workspace, metric: "profile_views").value).to eq(2)
   end
+
+  it "preserves existing rollups when the selected event store cannot be rebuilt" do
+    rollup = workspace.daily_rollups.create!(day: Date.current, metric: "profile_views", dimensions: {}, value: 7)
+    allow(EventStore).to receive(:adapter).and_return(CassandraStore::EventsRepository)
+
+    expect { described_class.call(workspace_id: workspace.id) }.to raise_error(ArgumentError, /PostgreSQL/)
+    expect(rollup.reload.value).to eq(7)
+  end
 end

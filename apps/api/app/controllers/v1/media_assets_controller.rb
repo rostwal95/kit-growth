@@ -6,6 +6,7 @@ module V1
     require "securerandom"
 
     STORAGE_KEY_PATTERN = /\A[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}(?:\.[a-z0-9]{1,16})?\z/
+    INLINE_IMAGE_TYPES = %w[image/avif image/gif image/jpeg image/png image/webp].freeze
 
     skip_before_action :authenticate_api_user!, :set_workspace, only: :file
 
@@ -79,7 +80,7 @@ module V1
           message: "Validation failed",
           details: e.record.errors
         }
-      }, status: :unprocessable_entity
+      }, status: :unprocessable_content
     end
 
     def destroy
@@ -98,7 +99,10 @@ module V1
       path = storage_path(asset.storage_key)
       return render_error(code: "not_found", message: "File not found", status: :not_found) unless path&.file?
 
-      send_file(path, disposition: "inline", type: asset.meta&.dig("content_type"))
+      content_type = File.open(path, "rb") { |file| Marcel::MimeType.for(file) }
+      response.headers["X-Content-Type-Options"] = "nosniff"
+      inline = INLINE_IMAGE_TYPES.include?(content_type)
+      send_file(path, disposition: inline ? "inline" : "attachment", type: inline ? content_type : "application/octet-stream")
     end
 
     private

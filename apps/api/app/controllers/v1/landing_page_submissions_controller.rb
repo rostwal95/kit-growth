@@ -5,11 +5,9 @@ module V1
     skip_before_action :authenticate_api_user!, :set_workspace, only: :create
 
     def create
-      landing_page = LandingPage.find(params[:landing_page_id])
-      @workspace = landing_page.workspace
-
-      result = LandingPages::SubmissionService.call(
-        landing_page: landing_page,
+      landing_page = LandingPage.published.find(params[:landing_page_id])
+      result = Captures::Submission.call(
+        capture: landing_page,
         params: submission_params,
         request: request
       )
@@ -17,13 +15,12 @@ module V1
       if result.success?
         render json: {
           data: {
-            id: result.submission.id,
-            landing_page_id: landing_page.id,
-            subscriber_id: result.subscriber&.id,
-            occurred_at: result.submission.occurred_at&.iso8601
+            id: request.request_id,
+            landing_page_id: landing_page.id
           }
-        }, status: :created
+        }, status: :accepted
       else
+        response.headers["Retry-After"] = result.retry_after.to_s if result.retry_after
         render json: {
           error: {
             code: "submission_failed",
@@ -37,7 +34,7 @@ module V1
     private
 
     def submission_params
-      params.permit(:email, :first_name, :last_name, :occurred_at, :referrer, utm: {}, custom_fields: {}, tag_ids: [])
+      params.permit(:email, :first_name, :last_name, :referrer, :website, utm: {}, custom_fields: {}, tag_ids: [])
     end
   end
 end

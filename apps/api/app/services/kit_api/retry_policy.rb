@@ -4,6 +4,8 @@ require_relative "error"
 
 module KitApi
   class RetryPolicy
+    RATE_LIMIT_BASE_DELAY = 60
+
     attr_reader :attempts
 
     def initialize(max_attempts: 3, base_delay: 0.05, sleeper: ->(_delay) {})
@@ -19,7 +21,8 @@ module KitApi
     rescue Error => e
       raise unless e.retryable? && @attempts < @max_attempts
 
-      @sleeper.call(e.retry_after || @base_delay * (2**(@attempts - 1)))
+      base_delay = e.is_a?(RateLimited) ? RATE_LIMIT_BASE_DELAY : @base_delay
+      @sleeper.call(e.retry_after || base_delay * (2**(@attempts - 1)))
       retry
     end
   end

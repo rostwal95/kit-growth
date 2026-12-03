@@ -3,6 +3,7 @@ import type { BroadcastPerformance } from "@/lib/api";
 
 type BroadcastPerformanceCardProps = {
   performance?: BroadcastPerformance | null;
+  simulated?: boolean;
 };
 
 const numberFormatter = new Intl.NumberFormat("en-US", {
@@ -11,6 +12,7 @@ const numberFormatter = new Intl.NumberFormat("en-US", {
 
 export default function BroadcastPerformanceCard({
   performance,
+  simulated = false,
 }: BroadcastPerformanceCardProps) {
   if (!performance) {
     return (
@@ -20,7 +22,7 @@ export default function BroadcastPerformanceCard({
         </div>
         <div className="mt-2 text-lg font-semibold">No broadcasts sent yet</div>
         <div className="mt-6 text-sm text-text-muted">
-          Send a broadcast to see delivery, opens, clicks, and unsubscribes.
+          Send a broadcast to see mail server acceptances, opens, clicks, and unsubscribes.
         </div>
       </Card>
     );
@@ -28,7 +30,7 @@ export default function BroadcastPerformanceCard({
 
   const stats = [
     {
-      label: "Delivered",
+      label: simulated ? "Simulated recipients" : "Accepted by mail server",
       value: numberFormatter.format(performance.delivered),
     },
     { label: "Opened", value: numberFormatter.format(performance.opened) },

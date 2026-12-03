@@ -1,6 +1,12 @@
 import type {
   ActivationExperience,
   Broadcast,
+  BroadcastAnalyticsSummary,
+  BroadcastAudience,
+  BroadcastPerformance,
+  BroadcastReview,
+  BroadcastSendInput,
+  BroadcastSendResult,
   CreateBroadcastParams,
   CreateTemplateParams,
   CreatorProfileData,
@@ -68,7 +74,7 @@ export interface ActivationExperimentRepository {
 
 export interface GrowthRepository {
   getCommandCenter(input: {
-    scenario: GrowthScenarioKey;
+    scenario?: GrowthScenarioKey;
     range: GrowthRange;
   }): Promise<GrowthCommandCenterData>;
 }
@@ -86,20 +92,14 @@ export interface TemplateRepository {
 
 export interface BroadcastRepository {
   list(): Promise<Broadcast[]>;
+  getSummary(): Promise<BroadcastAnalyticsSummary>;
+  getLatestPerformance(): Promise<BroadcastPerformance | null>;
   get(id: string): Promise<Broadcast>;
   create(input: CreateBroadcastParams): Promise<Broadcast>;
   update(id: string, input: UpdateBroadcastParams): Promise<Broadcast>;
   delete(id: string): Promise<void>;
-  send(
-    id: string,
-    input?: { audience?: { type: string; id?: string } },
-  ): Promise<{
-    data: {
-      broadcast_id: string;
-      send_batch_id: string;
-      total_recipients: number;
-    };
-  }>;
+  review(id: string, audience: BroadcastAudience): Promise<BroadcastReview>;
+  send(id: string, input: BroadcastSendInput): Promise<BroadcastSendResult>;
 }
 
 export interface SequenceRepository {
@@ -119,10 +119,7 @@ export interface SequenceRepository {
 
 export interface IntegrationRepository {
   list(): Promise<Integration[]>;
-  connect(
-    provider: string,
-    input?: { credentials?: Record<string, unknown> },
-  ): Promise<Integration>;
+  connect(provider: string): Promise<Integration>;
   delete(id: string): Promise<void>;
 }
 
@@ -180,6 +177,7 @@ export interface GrowthContentRepository {
       tag_ids?: string[];
       referrer?: string;
       utm?: Record<string, string>;
+      website?: string;
     },
   ): Promise<{
     id: string;
@@ -205,6 +203,7 @@ export interface GrowthContentRepository {
       tag_ids?: string[];
       referrer?: string;
       utm?: Record<string, string>;
+      website?: string;
     },
   ): Promise<{
     id: string;
@@ -226,6 +225,7 @@ export interface SubscriberRepository {
     perPage?: number;
     createdFrom?: string;
     createdTo?: string;
+    neverEngaged?: boolean;
   }): Promise<SubscribersResponse>;
   getAnalytics(input?: {
     start?: string;

@@ -11,7 +11,7 @@ module V1
       {
         design: %i[
           accentColor backgroundColor textColor buttonTextColor headingFont
-          headingWeight headingLineHeight bodyFont bodyWeight bodyLineHeight customCss
+          headingWeight headingLineHeight bodyFont bodyWeight bodyLineHeight
         ]
       },
       { posts: %i[enabled featuredPost visibility] },
@@ -49,7 +49,16 @@ module V1
       workspace = Workspace.find_by(handle: handle)
       return render_error(code: "not_found", message: "Profile not found", status: :not_found) unless workspace
 
-      render json: { data: CreatorProfileSerializer.call(workspace) }
+      IngestEventJob.perform_now(
+        event_id: SecureRandom.uuid,
+        workspace_id: workspace.id,
+        event_name: "profile_view",
+        content_type: "creator_profile",
+        content_id: workspace.id,
+        occurred_at: Time.current,
+        source: "published_profile"
+      )
+      render json: { data: CreatorProfileSerializer.call(workspace, public_view: true) }
     end
 
     def reports

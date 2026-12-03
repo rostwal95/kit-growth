@@ -16,6 +16,8 @@ class SubscriberSerializer
         custom_fields: subscriber.custom_fields,
         last_opened_at: format_time(subscriber.last_opened_at),
         last_clicked_at: format_time(subscriber.last_clicked_at),
+        unsubscribed_at: format_time(subscriber.unsubscribed_at),
+        bounced_at: format_time(subscriber.bounced_at),
         created_at: format_time(subscriber.created_at),
         updated_at: format_time(subscriber.updated_at)
       }

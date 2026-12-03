@@ -22,12 +22,15 @@ RSpec.describe Broadcasts::SendService do
   it "rolls the reservation and send batch back when recipient creation fails" do
     allow(BroadcastRecipient).to receive(:insert_all!).and_raise("recipient insert failed")
 
+    audience = { "type" => "all_active" }
+    review = Broadcasts::Review.call(workspace: workspace, broadcast: broadcast, audience: audience)
     expect do
       described_class.call(
         workspace: workspace,
         broadcast: broadcast,
         idempotency_key: "rollback-key",
-        audience: { "type" => "all_active" }
+        audience: audience,
+        review_revision: review.revision
       )
     end.to raise_error("recipient insert failed")
 

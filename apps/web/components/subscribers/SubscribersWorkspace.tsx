@@ -203,8 +203,10 @@ const tabNotes: Partial<Record<SubscriberTab, string>> = {
 
 export default function SubscribersWorkspace({
   repository,
+  initialInactive = false,
 }: {
   repository: SubscriberRepository;
+  initialInactive?: boolean;
 }) {
   const [activeTab, setActiveTab] = useState<SubscriberTab>("list");
   const [analytics, setAnalytics] = useState<SubscriberAnalytics | null>(null);
@@ -213,8 +215,13 @@ export default function SubscribersWorkspace({
   const [page, setPage] = useState(1);
   const [query, setQuery] = useState("");
   const debouncedQuery = useDebouncedValue(query);
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
-  const [activeCollectionId, setActiveCollectionId] = useState("all");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>(
+    initialInactive ? "active" : "all",
+  );
+  const [neverEngaged, setNeverEngaged] = useState(initialInactive);
+  const [activeCollectionId, setActiveCollectionId] = useState(
+    initialInactive ? "" : "all",
+  );
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [isAnalyticsLoading, setIsAnalyticsLoading] = useState(true);
   const [isListLoading, setIsListLoading] = useState(true);
@@ -278,6 +285,7 @@ export default function SubscribersWorkspace({
         perPage,
         createdFrom: activeTab === "new" ? newestDemoDay : undefined,
         createdTo: activeTab === "new" ? newestDemoDay : undefined,
+        ...(neverEngaged ? { neverEngaged: true } : {}),
       })
       .then((response) => {
         if (!active) return;
@@ -301,6 +309,7 @@ export default function SubscribersWorkspace({
     activeTab,
     effectiveStatus,
     newestDemoDay,
+    neverEngaged,
     page,
     perPage,
     debouncedQuery,
@@ -332,6 +341,7 @@ export default function SubscribersWorkspace({
 
   const handleTabChange = (tab: SubscriberTab) => {
     setActiveTab(tab);
+    setNeverEngaged(false);
     setPage(1);
     setSelectedIds(new Set());
   };
@@ -389,6 +399,7 @@ export default function SubscribersWorkspace({
     setActiveCollectionId(item.id);
     setQuery(item.query ?? "");
     setStatusFilter(item.status ?? "all");
+    setNeverEngaged(false);
     setActiveTab("list");
     setPage(1);
   };
@@ -513,6 +524,25 @@ export default function SubscribersWorkspace({
             </div>
           ) : null}
 
+          {neverEngaged ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface-muted p-3 text-sm">
+              <p>
+                Showing confirmed subscribers with no recorded opens or clicks.
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setNeverEngaged(false);
+                  setStatusFilter("all");
+                  setPage(1);
+                }}
+              >
+                Clear inactivity filter
+              </Button>
+            </div>
+          ) : null}
           <section
             className="overflow-hidden rounded-[10px] border border-border bg-surface"
             aria-label="Subscriber list"
@@ -529,6 +559,7 @@ export default function SubscribersWorkspace({
                   status={statusFilter}
                   onChange={(value) => {
                     setStatusFilter(value);
+                    setNeverEngaged(false);
                     setActiveCollectionId("");
                     setActiveTab("list");
                     setPage(1);
@@ -1404,10 +1435,9 @@ function FilterCheckbox({
 
 function SubscriberStatus({ status }: { status?: string | null }) {
   const normalized = status ?? "unknown";
-  const label =
-    normalized === "active"
-      ? "Confirmed"
-      : normalized.charAt(0).toUpperCase() + normalized.slice(1);
+  const label = normalized === "pending_confirmation"
+    ? "Awaiting confirmation"
+    : statusLabels[normalized as StatusFilter] ?? "Unknown";
   return (
     <span
       className={cn(

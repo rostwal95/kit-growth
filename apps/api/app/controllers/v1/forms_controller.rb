@@ -32,9 +32,9 @@ module V1
     end
 
     def create
-      form = @workspace.forms.new(form_params)
+      form = @workspace.forms.build
 
-      if form.save
+      if Captures::Persist.call(record: form, attributes: form_params, content_type: "form")
         render json: { data: FormSerializer.call(form, include_document: true) }, status: :created
       else
         render_validation_errors(form)
@@ -42,7 +42,7 @@ module V1
     end
 
     def update
-      if @form.update(form_params)
+      if Captures::Persist.call(record: @form, attributes: form_params, content_type: "form")
         render json: { data: FormSerializer.call(@form, include_document: true) }
       else
         render_validation_errors(@form)
@@ -55,21 +55,7 @@ module V1
     end
 
     def publish
-      was_published = @form.status == "published"
-      published_at = Time.current
-      updated = Form.transaction do
-        next false unless @form.update(status: "published", published_at: published_at)
-
-        unless was_published
-          Experiments::ConversionTracker.capture_published!(
-            workspace: @workspace,
-            content_type: "form",
-            content_id: @form.id,
-            at: published_at
-          )
-        end
-        true
-      end
+      updated = Captures::Persist.call(record: @form, attributes: { status: "published" }, content_type: "form", explicit_publish: true)
       if updated
         render json: { data: FormSerializer.call(@form) }
       else
@@ -88,7 +74,7 @@ module V1
     def public_show
       form = Form.find_by!(id: params[:id], status: "published")
       increment_public_view(form.workspace_id, form.id)
-      render json: { data: FormSerializer.call(form, include_document: true) }
+      render json: { data: FormSerializer.call(form, include_document: true, public_view: true) }
     end
 
     def reports

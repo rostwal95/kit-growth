@@ -8,6 +8,8 @@ import BroadcastFiltersBar, {
   type BroadcastFilters,
 } from "@/components/send/broadcasts/BroadcastFiltersBar";
 import BroadcastsTable from "@/components/send/broadcasts/BroadcastsTable";
+import EmptyState from "@/components/states/EmptyState";
+import { Button } from "@/components/ui/button";
 import type {
   Broadcast,
   BroadcastAnalyticsSummary,
@@ -27,6 +29,7 @@ const normalizeAudience = (value: string) => value.trim().toLowerCase();
 
 const apiStatusFor = (label: string) => {
   const normalized = normalizeStatus(label);
+  if (normalized === "drafts") return "draft";
   if (normalized === "published") return "sent";
   if (normalized === "processing") return "sending";
   return normalized;
@@ -73,11 +76,17 @@ const buildCsv = (rows: string[][]) =>
 export default function BroadcastsClient({
   broadcasts,
   activeTab,
-  summary,
-  performance,
+  summary: initialSummary,
+  performance: initialPerformance,
 }: BroadcastsClientProps) {
   const services = useMemo(() => createBrowserAppServices(), []);
   const [items, setItems] = useState(broadcasts);
+  const [summary, setSummary] = useState(initialSummary);
+  const [performance, setPerformance] = useState(initialPerformance);
+  const [status, setStatus] = useState<"loading" | "ready" | "error">(
+    broadcasts.length ? "ready" : "loading",
+  );
+  const [attempt, setAttempt] = useState(0);
   const [filters, setFilters] = useState<BroadcastFilters>({
     query: "",
     status: "All",
@@ -85,15 +94,36 @@ export default function BroadcastsClient({
   });
 
   useEffect(() => {
-    if (services.runtime !== "demo") return;
     let active = true;
-    void services.broadcasts.list().then((result) => {
-      if (active) setItems(result);
-    });
+    const repository = services.broadcasts;
+    void repository.list().then(
+      (result) => {
+        if (!active) return;
+        setItems(result);
+        setStatus("ready");
+      },
+      () => {
+        if (active) setStatus("error");
+      },
+    );
+    if (services.runtime === "api") {
+      void repository.getSummary().then(
+        (result) => {
+          if (active) setSummary(result);
+        },
+        () => undefined,
+      );
+    }
+    void repository.getLatestPerformance().then(
+      (result) => {
+        if (active) setPerformance(result);
+      },
+      () => undefined,
+    );
     return () => {
       active = false;
     };
-  }, [services]);
+  }, [attempt, services]);
 
   const filtered = useMemo(
     () => filterBroadcasts(items, activeTab, filters),
@@ -126,10 +156,42 @@ export default function BroadcastsClient({
     URL.revokeObjectURL(url);
   };
 
+  if (status === "loading") return <p role="status">Loading broadcasts…</p>;
+  if (status === "error") {
+    return (
+      <div className="space-y-3" role="status">
+        <p>Could not load broadcasts for this workspace.</p>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => {
+            setStatus("loading");
+            setAttempt((value) => value + 1);
+          }}
+        >
+          Try again
+        </Button>
+      </div>
+    );
+  }
+  if (!items.length) {
+    return (
+      <EmptyState
+        title="No broadcasts yet"
+        body="Create a draft for your next send."
+        primaryLabel="New broadcast"
+        primaryHref="/send/broadcasts/new"
+      />
+    );
+  }
+
   return (
     <>
+      {services.runtime === "demo" && (
+        <p className="text-sm text-text-muted">Sample broadcast analytics</p>
+      )}
       <BroadcastKpiRow summary={summary} />
-      <BroadcastPerformanceCard performance={performance} />
+      <BroadcastPerformanceCard performance={performance} simulated={services.runtime === "demo"} />
       <BroadcastFiltersBar
         filters={filters}
         onChange={setFilters}

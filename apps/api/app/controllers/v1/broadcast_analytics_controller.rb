@@ -22,10 +22,11 @@ module V1
     end
 
     def latest
-      broadcast = @workspace.broadcasts.where(status: "sent").order(sent_at: :desc).first
+      receipt = confirmed_deliveries.where.not(delivered_at: nil).order(delivered_at: :desc).first
+      broadcast = receipt&.send_batch&.broadcast
       return render json: { data: nil } unless broadcast
 
-      render json: { data: performance_for(broadcast) }
+      render json: { data: performance_for(broadcast, receipt.delivered_at) }
     end
 
     private
@@ -50,9 +51,9 @@ module V1
 
     def summary_for(start_date, end_date)
       range = start_date.beginning_of_day..end_date.end_of_day
-      broadcasts = @workspace.broadcasts.where(status: "sent", sent_at: range)
-      ids = broadcasts.pluck(:id)
-      sent_count = ids.empty? ? 0 : BroadcastSendBatch.where(broadcast_id: ids).sum(:sent_count).to_i
+      deliveries = confirmed_deliveries.where(delivered_at: range)
+      ids = deliveries.distinct.pluck("broadcast_send_batches.broadcast_id")
+      sent_count = deliveries.count
 
       events = if ids.empty?
         {}
@@ -70,17 +71,15 @@ module V1
       click_count = events["email_click"].to_i
 
       {
-        sent: sent_count,
+        sent: ids.length,
         open_rate: rate(open_count, sent_count),
         click_rate: rate(click_count, sent_count),
         revenue_cents: revenue_sum(range)
       }
     end
 
-    def performance_for(broadcast)
-      sent_count = BroadcastSendBatch.where(broadcast_id: broadcast.id).sum(:sent_count).to_i
-      total_recipients = BroadcastSendBatch.where(broadcast_id: broadcast.id).sum(:total_recipients).to_i
-      delivered = sent_count.positive? ? sent_count : total_recipients
+    def performance_for(broadcast, delivered_at)
+      delivered = confirmed_deliveries.where(broadcast_send_batches: { broadcast_id: broadcast.id }).count
 
       events = Event.where(
         workspace: @workspace,
@@ -92,7 +91,7 @@ module V1
       {
         id: broadcast.id,
         subject: broadcast.subject,
-        sent_at: broadcast.sent_at&.iso8601,
+        sent_at: delivered_at.iso8601,
         delivered: delivered,
         opened: events["email_open"].to_i,
         clicked: events["email_click"].to_i,
@@ -100,6 +99,11 @@ module V1
           events["email_unsubscribe"].to_i +
           events["unsubscribed"].to_i
       }
+    end
+
+    def confirmed_deliveries
+      BroadcastRecipient.joins(:send_batch)
+        .where(status: "sent", broadcast_send_batches: { workspace_id: @workspace.id })
     end
 
     def revenue_sum(range)

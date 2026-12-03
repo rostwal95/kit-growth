@@ -1,80 +1,131 @@
 name: Deploy Vercel Production
 
 on:
-  push:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
     branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
-  deployments: write
+  actions: read
 
 concurrency:
   group: vercel-production
   cancel-in-progress: false
 
 jobs:
+  verify:
+    if: >-
+      (github.event_name == 'workflow_run' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository) ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    env:
+      CANDIDATE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+    steps:
+      - name: Check out the verified candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+          persist-credentials: false
+      - name: Require full CI for the exact main commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/verify_release_candidate.sh "${CANDIDATE_SHA}"
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.23.0
+          package-manager-cache: false
+      - name: Install pinned Vercel CLI without deployment credentials
+        run: npm install --prefix "$RUNNER_TEMP/vercel-cli" --ignore-scripts --no-audit --no-fund vercel@54.20.1
+      - name: Build production output without deployment credentials
+        run: bash scripts/build_vercel_candidate.sh production "$PWD/apps/web" "${CANDIDATE_SHA}"
+      - name: Preserve prebuilt output
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vercel-production-${{ env.CANDIDATE_SHA }}
+          path: ${{ runner.temp }}/vercel-output.tar.gz
+          if-no-files-found: error
+
   deploy-production:
+    needs: verify
     runs-on: ubuntu-latest
     environment:
       name: production
-      url: ${{ steps.deploy.outputs.url }}
-    defaults:
-      run:
-        working-directory: apps/web
+      url: https://kit-growth.vercel.app
     env:
-      APP_RUNTIME: demo
-      NEXT_PUBLIC_APP_RUNTIME: demo
-      NEXT_PUBLIC_EXTERNAL_EGRESS: disabled
-      NEXT_PUBLIC_BUILD_SHA: ${{ github.sha }}
-      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
-      VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+      CANDIDATE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
     steps:
-      - name: Check out repository
-        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
-      - name: Verify Vercel deployment credentials
-        run: bash ../../scripts/require_vercel_credentials.sh production
-      - name: Set up Node.js
-        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+      - name: Check out the verified main candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: 24.18.0
-          cache: npm
-          cache-dependency-path: apps/web/package-lock.json
-      - name: Install dependencies
-        run: npm ci
-      - name: Verify production demo locally
-        run: npm run check
-      - name: Install Chromium for product tests
-        run: npx playwright install --with-deps chromium
-      - name: Verify the public demo journey
-        run: npm run test:e2e
+          ref: ${{ env.CANDIDATE_SHA }}
+          persist-credentials: false
+      - name: Require full CI for the exact main commit
         env:
-          E2E_RUNTIME: demo
-      - name: Pull Vercel production configuration
-        run: npx --yes vercel@54.20.1 pull --yes --environment=production --token="${VERCEL_TOKEN}"
-      - name: Build Vercel output
-        run: npx --yes vercel@54.20.1 build --prod --token="${VERCEL_TOKEN}"
-      - name: Deploy staged production build
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/verify_release_candidate.sh "${CANDIDATE_SHA}"
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.23.0
+          package-manager-cache: false
+      - name: Install pinned Vercel CLI without deployment credentials
+        run: npm install --prefix "$RUNNER_TEMP/vercel-cli" --ignore-scripts --no-audit --no-fund vercel@54.20.1
+      - name: Download verified production output
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vercel-production-${{ env.CANDIDATE_SHA }}
+          path: ${{ runner.temp }}/candidate-output
+      - name: Publish prebuilt staged production
         id: deploy
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        run: bash scripts/publish_vercel_candidate.sh production "$RUNNER_TEMP/candidate-output/vercel-output.tar.gz" "${CANDIDATE_SHA}" >> "${GITHUB_OUTPUT}"
+      - name: Smoke protected staged production and verify the poster
+        env:
+          DEPLOYMENT_URL: ${{ steps.deploy.outputs.url }}
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+        run: bash scripts/smoke_vercel_deployment.sh "${DEPLOYMENT_URL}" apps/web/public/onboarding/video-preview.png "${CANDIDATE_SHA}"
+      - name: Install the verified browser test harness
+        working-directory: apps/web
         run: |
-          url="$(npx --yes vercel@54.20.1 deploy --prebuilt --prod --skip-domain --token="${VERCEL_TOKEN}")"
-          echo "url=${url}" >> "${GITHUB_OUTPUT}"
-      - name: Smoke protected staged production routes and headers
-        run: bash ../../scripts/smoke_vercel_deployment.sh "${{ steps.deploy.outputs.url }}"
-      - name: Verify the staged production demo journey
-        run: npm run test:e2e
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Exercise the staged browser journeys
+        working-directory: apps/web
         env:
           E2E_BASE_URL: ${{ steps.deploy.outputs.url }}
           E2E_RUNTIME: demo
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+        run: npm run test:e2e
       - name: Preserve staged browser evidence
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: production-browser-report
+          name: vercel-staged-browser-${{ env.CANDIDATE_SHA }}
           path: apps/web/playwright-report
-          if-no-files-found: warn
+          if-no-files-found: ignore
           retention-days: 14
-      - name: Promote production deployment
-        run: npx --yes vercel@54.20.1 promote "${{ steps.deploy.outputs.url }}" --yes --token="${VERCEL_TOKEN}"
+      - name: Recheck the main commit before promotion
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/verify_release_candidate.sh "${CANDIDATE_SHA}"
+      - name: Promote the verified deployment
+        env:
+          DEPLOYMENT_URL: ${{ steps.deploy.outputs.url }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        run: |
+          cd "${RUNNER_TEMP}"
+          "$RUNNER_TEMP/vercel-cli/node_modules/.bin/vercel" promote "${DEPLOYMENT_URL}" --yes --token="${VERCEL_TOKEN}"
+      - name: Verify the public alias and promoted poster
+        run: bash scripts/smoke_public_demo.sh https://kit-growth.vercel.app apps/web/public/onboarding/video-preview.png "${CANDIDATE_SHA}"

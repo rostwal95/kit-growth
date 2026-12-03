@@ -34,9 +34,9 @@ module V1
     end
 
     def create
-      landing_page = @workspace.landing_pages.new(landing_page_params)
+      landing_page = @workspace.landing_pages.build
 
-      if landing_page.save
+      if Captures::Persist.call(record: landing_page, attributes: landing_page_params, content_type: "landing_page")
         render json: {
           data: LandingPageSerializer.call(landing_page, include_document: true, include_thank_you: true)
         }, status: :created
@@ -46,7 +46,7 @@ module V1
     end
 
     def update
-      if @landing_page.update(landing_page_params)
+      if Captures::Persist.call(record: @landing_page, attributes: landing_page_params, content_type: "landing_page")
         render json: {
           data: LandingPageSerializer.call(@landing_page, include_document: true, include_thank_you: true)
         }
@@ -61,22 +61,9 @@ module V1
     end
 
     def publish
-      ensure_slug(@landing_page)
-      was_published = @landing_page.status == "published"
-      published_at = Time.current
-      updated = LandingPage.transaction do
-        next false unless @landing_page.update(status: "published", published_at: published_at)
-
-        unless was_published
-          Experiments::ConversionTracker.capture_published!(
-            workspace: @workspace,
-            content_type: "landing_page",
-            content_id: @landing_page.id,
-            at: published_at
-          )
-        end
-        true
-      end
+      updated = Captures::Persist.call(
+        record: @landing_page, attributes: { status: "published" }, content_type: "landing_page", explicit_publish: true
+      )
       if updated
         render json: { data: LandingPageSerializer.call(@landing_page) }
       else
@@ -90,10 +77,10 @@ module V1
         return render_error(code: "missing_parameter", message: "slug is required", status: :bad_request)
       end
 
-      landing_page = LandingPage.find_by!(slug: slug, status: "published")
+      landing_page = LandingPage.find_published!(slug)
       increment_public_view(landing_page.workspace_id, landing_page.id)
       render json: {
-        data: LandingPageSerializer.call(landing_page, include_document: true, include_thank_you: true)
+        data: LandingPageSerializer.call(landing_page, include_document: true, include_thank_you: true, public_view: true)
       }
     end
 
@@ -186,22 +173,6 @@ module V1
       else
         params.permit(permitted)
       end
-    end
-
-    def ensure_slug(landing_page)
-      return if landing_page.slug.present?
-
-      base = landing_page.name.to_s.parameterize
-      base = "landing-page" if base.blank?
-      slug = base
-      counter = 2
-
-      while @workspace.landing_pages.where.not(id: landing_page.id).exists?(slug: slug)
-        slug = "#{base}-#{counter}"
-        counter += 1
-      end
-
-      landing_page.slug = slug
     end
 
     def resolve_range

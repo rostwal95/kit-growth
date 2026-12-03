@@ -1,0 +1,22 @@
+key: integrations.welcome_sequence_enrolled_24h
+version: 1
+name: Form opt-ins enrolled in a welcome sequence within 24 hours
+description: Measures the handoff from a monitored form to its selected welcome sequence using event time.
+owner: integrations
+unit_of_analysis: unique subscriber per monitored form and sequence
+eligible_population: Unique subscribers observed on the monitored form within the current connection and pair.
+numerator: Eligible subscribers with an observed enrollment in the selected sequence within 24 hours of their first observed opt-in.
+denominator: Eligible subscribers whose first observed opt-in was at least 24 hours before the readout time.
+attribution_window: 24h
+exclusions:
+  - Pending opt-ins whose full 24-hour window has not elapsed
+  - Enrollments earlier than the first monitored opt-in or later than the attribution window
+dimensions:
+  - monitored_pair_id
+source_events:
+  - kit_form_opt_in_observed
+  - kit_sequence_enrollment_observed
+freshness_expectation: Readout recalculates from processed fixture events on refresh.
+known_limitations:
+  - All observations are synthetic fixture events in this release.
+  - An enrollment observation measures sequence entry only.

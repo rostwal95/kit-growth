@@ -27,7 +27,7 @@ RSpec.describe "Retention experiment reuse" do
     exposure = Experiments::ExposureService.call(assignment: assignment, at: now + 1.minute)
     first = Experiments::ConversionTracker.creator_reactivated!(workspace: workspace, at: now + 2.minutes)
     replay = Experiments::ConversionTracker.creator_reactivated!(workspace: workspace, at: now + 3.minutes)
-    readout = Experiments::ReadoutService.generate!(experiment: experiment, at: now + 4.minutes)
+    readout = Experiments::ReadoutService.generate!(experiment: experiment, at: now + 14.days)
     variant = readout.results.fetch("variants").find { |item| item.fetch("id") == assignment.experiment_variant_id }
 
     expect(exposure.recorded).to be(true)

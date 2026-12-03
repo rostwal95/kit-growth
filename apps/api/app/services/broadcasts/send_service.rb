@@ -14,20 +14,24 @@ module Broadcasts
       end
     end
 
-    def self.call(workspace:, broadcast:, idempotency_key:, audience:)
+    def self.call(workspace:, broadcast:, idempotency_key:, audience:, review_revision: nil, scheduled_for: nil)
       new(
         workspace: workspace,
         broadcast: broadcast,
         idempotency_key: idempotency_key,
-        audience: audience
+        audience: audience,
+        review_revision: review_revision,
+        scheduled_for: scheduled_for
       ).call
     end
 
-    def initialize(workspace:, broadcast:, idempotency_key:, audience:)
+    def initialize(workspace:, broadcast:, idempotency_key:, audience:, review_revision: nil, scheduled_for: nil)
       @workspace = workspace
       @broadcast = broadcast
       @idempotency_key = idempotency_key
       @audience = audience
+      @review_revision = review_revision if review_revision.is_a?(String)
+      @scheduled_for = parse_schedule(scheduled_for)
     end
 
     def call
@@ -39,11 +43,19 @@ module Broadcasts
         next if result
 
         @broadcast.lock!
-        validate_broadcast!
-        recipients = resolve_recipients.to_a
-        raise_error("no_recipients", "No active subscribers to send to", :unprocessable_content) if recipients.empty?
+        if @scheduled_for && @scheduled_for <= Time.current
+          raise_error("invalid_schedule", "Choose a future send time", :unprocessable_content)
+        end
+        review = Review.call(workspace: @workspace, broadcast: @broadcast, audience: @audience)
+        if @review_revision.blank?
+          raise_error("review_required", "Review the broadcast and audience before sending", :unprocessable_content)
+        end
+        unless ActiveSupport::SecurityUtils.secure_compare(@review_revision, review.revision)
+          raise_error("stale_review", "The broadcast or audience changed. Review again before sending.", :conflict)
+        end
+        raise_error("no_recipients", "No active subscribers to send to", :unprocessable_content) if review.recipients.empty?
 
-        send_batch = create_send_batch(recipients)
+        send_batch = create_send_batch(review)
         response = response_for(send_batch)
         Idempotency::Coordinator.complete!(reservation, response: response)
         result = Result.new(response: response, send_batch_id: send_batch.id, replayed: false)
@@ -55,9 +67,11 @@ module Broadcasts
     private
 
     def reserve_idempotency_key
+      payload = { broadcast_id: @broadcast.id, audience: @audience, review_revision: @review_revision }
+      payload[:scheduled_for] = @scheduled_for.utc.iso8601(6) if @scheduled_for
       fingerprint = Idempotency::Fingerprint.call(
         operation: "broadcast.send",
-        payload: { broadcast_id: @broadcast.id, audience: @audience }
+        payload: payload
       )
       Idempotency::Coordinator.reserve!(
         workspace: @workspace,
@@ -85,32 +99,26 @@ module Broadcasts
       end
     end
 
-    def validate_broadcast!
-      unless @broadcast.draft? || @broadcast.scheduled?
-        raise_error("broadcast_not_sendable", "Broadcast is already sending or has finished", :conflict)
-      end
-      raise_error("subject_required", "Broadcast subject is required to send", :unprocessable_content) if @broadcast.subject.blank?
-      raise_error("content_required", "Broadcast content is required to send", :unprocessable_content) if @broadcast.document.blank?
-    end
-
-    def create_send_batch(recipients)
-      @broadcast.update!(status: "sending")
+    def create_send_batch(review)
+      @broadcast.update!(status: @scheduled_for ? "scheduled" : "sending", scheduled_for: @scheduled_for)
       send_batch = BroadcastSendBatch.create!(
         workspace: @workspace,
         broadcast: @broadcast,
-        audience: @audience,
+        audience: review.audience,
+        approved_content: review.content,
+        run_at: @scheduled_for || Time.current,
         status: "queued",
-        total_recipients: recipients.length,
+        total_recipients: review.recipients.length,
         sent_count: 0,
         failed_count: 0,
         created_at: Time.current
       )
 
-      BroadcastRecipient.insert_all!(recipients.map do |subscriber|
+      BroadcastRecipient.insert_all!(review.recipients.map do |id, email|
         {
           send_batch_id: send_batch.id,
-          subscriber_id: subscriber.id,
-          email: subscriber.email,
+          subscriber_id: id,
+          email: email,
           status: "queued",
           created_at: Time.current
         }
@@ -118,35 +126,26 @@ module Broadcasts
       send_batch
     end
 
-    def resolve_recipients
-      type = @audience.fetch("type").to_s
-      identifier = @audience["id"]
-      base_scope = @workspace.subscribers.where(status: "active")
-
-      case type
-      when "segment"
-        segment = @workspace.segments.find_by(id: identifier)
-        return base_scope unless segment
-
-        Segments::SegmentQueryBuilder.call(scope: base_scope, workspace: @workspace, rules: segment.rules)
-      when "tag"
-        tag = @workspace.tags.find_by(id: identifier) || @workspace.tags.find_by(name: identifier.to_s)
-        return base_scope unless tag
-
-        base_scope.joins(:subscriber_tags).where(subscriber_tags: { tag_id: tag.id })
-      else
-        base_scope
-      end
+    def response_for(send_batch)
+      data = {
+        "broadcast_id" => @broadcast.id,
+        "send_batch_id" => send_batch.id,
+        "total_recipients" => send_batch.total_recipients
+      }
+      data["scheduled_for"] = @scheduled_for.utc.iso8601(6) if @scheduled_for
+      { "data" => data }
     end
 
-    def response_for(send_batch)
-      {
-        "data" => {
-          "broadcast_id" => @broadcast.id,
-          "send_batch_id" => send_batch.id,
-          "total_recipients" => send_batch.total_recipients
-        }
-      }
+    def parse_schedule(value)
+      return if value.nil?
+
+      if value.is_a?(String) && value.match?(/\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})\z/)
+        return DateTime.iso8601(value).to_time
+      end
+
+      raise ArgumentError
+    rescue ArgumentError
+      raise_error("invalid_schedule", "Choose a valid send time with a time zone", :unprocessable_content)
     end
 
     def raise_error(code, message, status)

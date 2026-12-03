@@ -23,16 +23,16 @@ export default function ProductTopNav({ demo = false }: { demo?: boolean }) {
         <Link
           href="/dashboard"
           className="flex shrink-0 items-center gap-3 rounded-md focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-brand/25"
-          aria-label={demo ? "Kit demo dashboard" : "Kit dashboard"}
         >
           <span className="font-[var(--font-display)] text-[32px] font-black leading-none tracking-[-0.08em]">
             Kit
-          </span>
+          </span>{" "}
           {demo ? (
             <span className="rounded-full border border-border bg-surface-muted px-2.5 py-1 text-[11px] font-semibold leading-none text-text-muted">
               Demo
             </span>
           ) : null}
+          <span className="sr-only"> dashboard</span>
         </Link>
 
         <div className="ml-4 hidden self-stretch md:flex lg:ml-8">

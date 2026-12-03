@@ -8,6 +8,15 @@ import {
   Settings,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import type { ReactNode } from "react";
 import PublishPopover from "@/components/editor/publish/PublishPopover";
 import ReportsDrawer from "@/components/editor/reports/ReportsDrawer";
 import SettingsDrawer from "@/components/editor/settings/SettingsDrawer";
@@ -25,7 +34,7 @@ type EditorTopBarProps = {
   reportsTitle?: string;
   reportsContext?: { type: "form" | "landing_page"; id?: string | null };
   onSave?: () => void;
-  onPreview?: () => void;
+  previewContent?: ReactNode;
   onBack?: () => void;
   isSaving?: boolean;
   settings?: PageSettings;
@@ -35,6 +44,8 @@ type EditorTopBarProps = {
   onUnpublish?: () => Promise<void>;
   shareUrl?: string | null;
   embedCode?: string | null;
+  published?: boolean;
+  localPreview?: boolean;
 };
 
 export default function EditorTopBar({
@@ -43,7 +54,7 @@ export default function EditorTopBar({
   reportsTitle,
   reportsContext,
   onSave,
-  onPreview,
+  previewContent,
   onBack,
   isSaving,
   settings,
@@ -53,6 +64,8 @@ export default function EditorTopBar({
   onUnpublish,
   shareUrl,
   embedCode,
+  published,
+  localPreview,
 }: EditorTopBarProps) {
   return (
     <div className="border-b border-border bg-surface px-6 py-3">
@@ -87,16 +100,30 @@ export default function EditorTopBar({
         </div>
 
         {/* Right: Actions */}
-        <div className="flex items-center gap-2">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="gap-2 text-text-muted hover:text-text"
-            onClick={onPreview}
-          >
-            <Eye className="h-4 w-4" />
-            Preview
-          </Button>
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {previewContent && (
+            <Dialog>
+              <DialogTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="gap-2 text-text-muted hover:text-text"
+                >
+                  <Eye className="h-4 w-4" />
+                  Preview
+                </Button>
+              </DialogTrigger>
+              <DialogContent className="max-h-[90dvh] overflow-auto sm:max-w-5xl">
+                <DialogHeader>
+                  <DialogTitle>Draft preview</DialogTitle>
+                  <DialogDescription>
+                    Your current edits. Signup is available after publication.
+                  </DialogDescription>
+                </DialogHeader>
+                {previewContent}
+              </DialogContent>
+            </Dialog>
+          )}
 
           <ReportsDrawer
             title={reportsTitle}
@@ -126,18 +153,20 @@ export default function EditorTopBar({
             }
           />
 
-          <EmbedDialog
-            shareUrl={shareUrl}
-            embedCode={embedCode}
-            trigger={
-              <button
-                className="p-2 text-text-muted hover:text-text transition"
-                type="button"
-              >
-                <MoreVertical className="h-4 w-4" />
-              </button>
-            }
-          />
+          {!localPreview && (
+            <EmbedDialog
+              shareUrl={shareUrl}
+              embedCode={embedCode}
+              trigger={
+                <button
+                  className="p-2 text-text-muted hover:text-text transition"
+                  type="button"
+                >
+                  <MoreVertical className="h-4 w-4" />
+                </button>
+              }
+            />
+          )}
 
           <Button
             variant="secondary"
@@ -148,7 +177,13 @@ export default function EditorTopBar({
             {isSaving ? "Saving..." : "Save"}
           </Button>
 
-          <PublishPopover onPublish={onPublish} onUnpublish={onUnpublish} />
+          <PublishPopover
+            onPublish={onPublish}
+            onUnpublish={onUnpublish}
+            published={published}
+            previewUrl={shareUrl}
+            localPreview={localPreview}
+          />
         </div>
       </div>
     </div>

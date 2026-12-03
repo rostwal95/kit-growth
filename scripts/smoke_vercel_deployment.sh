@@ -1,91 +1,43 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $# -ne 1 || -z "${1}" ]]; then
-  echo "Usage: $0 https://deployment.example" >&2
+deployment_url="${1:-}"
+deployment_url="${deployment_url%/}"
+if [[ ! "${deployment_url}" =~ ^https://[a-z0-9-]+\.vercel\.app$ ]]; then
+  echo "Protected smoke requires an immutable Vercel deployment URL." >&2
+  exit 1
+fi
+if [[ -z "${VERCEL_AUTOMATION_BYPASS_SECRET:-}" ]]; then
+  echo "Set VERCEL_AUTOMATION_BYPASS_SECRET for the selected environment." >&2
   exit 1
 fi
 
-deployment_url="${1%/}"
-repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-web_root="${repo_root}/apps/web"
-case "${deployment_url}" in
-  https://*) ;;
-  *)
-    echo "Vercel deployment smoke requires an HTTPS deployment URL." >&2
-    exit 1
-    ;;
-esac
+smoke_dir="$(mktemp -d)"
+trap 'rm -rf "${smoke_dir}"' EXIT
+cookie_file="${smoke_dir}/cookies"
 
-vercel_curl() {
-  (
-    cd "${web_root}"
-    if [[ -n "${VERCEL_TOKEN:-}" ]]; then
-      npx --yes vercel@54.20.1 curl "$@" --token="${VERCEL_TOKEN}"
-    else
-      npx --yes vercel@54.20.1 curl "$@"
-    fi
-  )
-}
+# Only the first request carries the bypass header. Redirects are disabled on
+# this request, and subsequent requests use the origin-bound cookie.
+curl -q --fail --silent --show-error --max-time 30 \
+  --header "x-vercel-protection-bypass: ${VERCEL_AUTOMATION_BYPASS_SECRET}" \
+  --header "x-vercel-set-bypass-cookie: true" \
+  --cookie-jar "${cookie_file}" --output /dev/null \
+  "${deployment_url}/onboarding/video-preview.png"
 
-routes=(
-  "/"
-  "/demo"
-  "/dashboard"
-  "/dashboard/insights"
-  "/grow/subscribers"
-  "/automations/integrations"
-  "/signup"
-)
+if ! awk -F '\t' -v host="${deployment_url#https://}" '
+  NF == 7 {
+    sub(/^#HttpOnly_/, "", $1)
+    sub(/^\./, "", $1)
+    if ($1 == host) found = 1
+  }
+  END { exit !found }
+' "${cookie_file}"; then
+  echo "Vercel did not issue a deployment-scoped cookie." >&2
+  exit 1
+fi
 
-for route in "${routes[@]}"; do
-  vercel_curl "${route}" \
-    --deployment "${deployment_url}" \
-    --fail \
-    --max-time 30 \
-    --output /dev/null \
-    --retry 8 \
-    --retry-all-errors \
-    --show-error \
-    --silent
-  echo "reachable through Vercel protection: ${route}"
-done
-
-header_file="$(mktemp)"
-trap 'rm -f "${header_file}"' EXIT
-
-vercel_curl / \
-  --deployment "${deployment_url}" \
-  --dump-header "${header_file}" \
-  --fail \
-  --max-time 30 \
-  --output /dev/null \
-  --retry 8 \
-  --retry-all-errors \
-  --show-error \
-  --silent
-
-headers="$(tr -d '\r' <"${header_file}")"
-
-require_header() {
-  local name="$1"
-  local expected="$2"
-
-  if ! grep -Eiq "^${name}:.*${expected}" <<<"${headers}"; then
-    echo "Missing or invalid ${name} header; expected pattern: ${expected}" >&2
-    exit 1
-  fi
-
-  echo "header through Vercel protection: ${name}"
-}
-
-require_header "content-security-policy" "connect-src 'self'"
-require_header "content-security-policy" "frame-ancestors 'none'"
-require_header "cross-origin-opener-policy" "same-origin"
-require_header "permissions-policy" "camera=\(\)"
-require_header "referrer-policy" "strict-origin-when-cross-origin"
-require_header "strict-transport-security" "max-age=31536000"
-require_header "x-content-type-options" "nosniff"
-require_header "x-frame-options" "DENY"
-
-echo "Protected Vercel deployment smoke passed: ${deployment_url}"
+# Keep the bypass secret out of the shared route and release checks.
+unset VERCEL_AUTOMATION_BYPASS_SECRET
+shift
+KIT_VERCEL_SMOKE_COOKIE_FILE="${cookie_file}" \
+  bash "$(dirname "${BASH_SOURCE[0]}")/smoke_public_demo.sh" "${deployment_url}" "$@"

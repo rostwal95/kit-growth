@@ -2,7 +2,7 @@ name: kit-demo
 
 services:
   postgres:
-    image: postgres:18.4
+    image: postgres:18.7
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
@@ -18,7 +18,7 @@ services:
       retries: 30
 
   redis:
-    image: redis:8.4.4
+    image: redis:8.12.0
     ports:
       - "${REDIS_HOST_PORT:-6380}:6379"
     volumes:
@@ -30,38 +30,13 @@ services:
       retries: 30
 
   mailpit:
-    image: axllent/mailpit:v1.30.3
+    image: axllent/mailpit:v1.34.1
     ports:
       - "1025:1025"
       - "8025:8025"
 
-  minio:
-    image: minio/minio:RELEASE.2025-09-07T16-13-09Z
-    command: server /data --console-address ":9001"
-    environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minio}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minio123}
-    ports:
-      - "9000:9000"
-      - "9001:9001"
-    volumes:
-      - minio_data:/data
-
-  imgproxy:
-    image: darthsim/imgproxy:v3.30.1
-    environment:
-      IMGPROXY_BIND: ":8080"
-      IMGPROXY_USE_S3: "true"
-      IMGPROXY_S3_ENDPOINT: ${IMGPROXY_S3_ENDPOINT:-http://minio:9000}
-      IMGPROXY_S3_ACCESS_KEY: ${MINIO_ROOT_USER:-minio}
-      IMGPROXY_S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-minio123}
-      IMGPROXY_S3_REGION: ${IMGPROXY_S3_REGION:-us-east-1}
-      IMGPROXY_ALLOW_ORIGIN: "*"
-    ports:
-      - "8080:8080"
-
   cassandra:
-    image: cassandra:4.1.11
+    image: cassandra:4.1.12
     ports:
       - "9042:9042"
     environment:
@@ -80,7 +55,7 @@ services:
       retries: 60
 
   cassandra-init:
-    image: cassandra:4.1.11
+    image: cassandra:4.1.12
     depends_on:
       cassandra:
         condition: service_healthy
@@ -115,19 +90,26 @@ services:
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
       MAILER_SMTP_HOST: ${MAILER_SMTP_HOST:-mailpit}
       MAILER_SMTP_PORT: ${MAILER_SMTP_PORT:-1025}
-      S3_ENDPOINT: ${S3_ENDPOINT:-http://minio:9000}
-      S3_BUCKET: ${S3_BUCKET:-kit-demo}
-      IMGPROXY_URL: ${IMGPROXY_URL:-http://imgproxy:8080}
+      PUBLIC_API_ORIGIN: ${PUBLIC_API_ORIGIN:-http://localhost:3001}
+      PUBLIC_WEB_ORIGIN: ${PUBLIC_WEB_ORIGIN:-http://localhost:3000}
+      TRUSTED_PROXY_CIDRS: ${TRUSTED_PROXY_CIDRS:-}
+      BROADCAST_POSTAL_ADDRESS: ${BROADCAST_POSTAL_ADDRESS:-}
+      BROADCAST_UNSUBSCRIBE_URL: ${BROADCAST_UNSUBSCRIBE_URL:-}
+      BROADCAST_DKIM_ONE_CLICK_SIGNED: ${BROADCAST_DKIM_ONE_CLICK_SIGNED:-false}
       APP_RUNTIME: ${APP_RUNTIME:-api}
+      TRACKING_PIXEL_ENDPOINT: ${TRACKING_PIXEL_ENDPOINT:-}
+      TRACKING_CLICK_ENDPOINT: ${TRACKING_CLICK_ENDPOINT:-}
+      SENDGRID_EVENT_WEBHOOK_PUBLIC_KEY: ${SENDGRID_EVENT_WEBHOOK_PUBLIC_KEY:-}
       KIT_API_MODE: ${KIT_API_MODE:-fixture}
       ENABLE_LIVE_KIT_API: ${ENABLE_LIVE_KIT_API:-false}
+      PLATFORM_OPERATOR_USER_IDS: ${PLATFORM_OPERATOR_USER_IDS:-}
       WEB_APP_ROOT: ${WEB_APP_ROOT:-/web}
       PORT: 3001
     volumes:
       - ./apps/api:/app
       - ./apps/web:/web:ro
     ports:
-      - "3001:3001"
+      - "127.0.0.1:3001:3001"
     command: ["bash","-lc","bash entrypoint.sh"]
     tty: true
     healthcheck:
@@ -154,10 +136,14 @@ services:
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
       MAILER_SMTP_HOST: ${MAILER_SMTP_HOST:-mailpit}
       MAILER_SMTP_PORT: ${MAILER_SMTP_PORT:-1025}
-      S3_ENDPOINT: ${S3_ENDPOINT:-http://minio:9000}
-      S3_BUCKET: ${S3_BUCKET:-kit-demo}
-      IMGPROXY_URL: ${IMGPROXY_URL:-http://imgproxy:8080}
+      PUBLIC_API_ORIGIN: ${PUBLIC_API_ORIGIN:-http://localhost:3001}
+      PUBLIC_WEB_ORIGIN: ${PUBLIC_WEB_ORIGIN:-http://localhost:3000}
+      BROADCAST_POSTAL_ADDRESS: ${BROADCAST_POSTAL_ADDRESS:-}
+      BROADCAST_UNSUBSCRIBE_URL: ${BROADCAST_UNSUBSCRIBE_URL:-}
+      BROADCAST_DKIM_ONE_CLICK_SIGNED: ${BROADCAST_DKIM_ONE_CLICK_SIGNED:-false}
       APP_RUNTIME: ${APP_RUNTIME:-api}
+      TRACKING_PIXEL_ENDPOINT: ${TRACKING_PIXEL_ENDPOINT:-}
+      TRACKING_CLICK_ENDPOINT: ${TRACKING_CLICK_ENDPOINT:-}
       KIT_API_MODE: ${KIT_API_MODE:-fixture}
       ENABLE_LIVE_KIT_API: ${ENABLE_LIVE_KIT_API:-false}
     volumes:
@@ -175,7 +161,6 @@ services:
       NODE_ENV: development
       API_URL: ${API_URL:-http://api:3001}
       NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:3001}
-      NEXT_PUBLIC_IMGPROXY_URL: ${NEXT_PUBLIC_IMGPROXY_URL:-http://localhost:8080}
       APP_RUNTIME: ${APP_RUNTIME:-api}
       NEXT_PUBLIC_APP_RUNTIME: ${NEXT_PUBLIC_APP_RUNTIME:-api}
       NEXT_DIST_DIR: ${NEXT_DIST_DIR:-.next-docker}
@@ -198,5 +183,4 @@ volumes:
   pg18_data:
   redis_data:
   cassandra_data:
-  minio_data:
   web_node_modules:

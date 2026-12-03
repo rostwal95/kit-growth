@@ -1,24 +1,23 @@
-# Kit Creator OS — Product Design and System Architecture
+# Kit Growth product design and architecture
 
-**Target stack:** React 19.2.7 + Next.js 16.2.10 (App Router) + TypeScript 6.0.3 + Tailwind CSS 4.3.2 + Radix/shadcn UI • Ruby 4.0.5 + Rails 8.1.3 API • Sidekiq + Redis • Postgres • Cassandra (events)
+**Target stack:** React 19.3.1 + Next.js 16.5.0 (App Router) + TypeScript 6.0.3 + Tailwind CSS 4.3.5 + Radix/shadcn UI • Ruby 4.0.10 + Rails 8.1.4.1 API • Sidekiq + Redis • PostgreSQL • Cassandra (events)
 
 | Document field | Current value |
 |---|---|
-| Canonical product name | **Kit Creator OS** |
+| Product name | **Kit Growth** |
 | Seeded creator workspace | **The Sunday Dispatch** (`sunday-dispatch`) |
 | Repository | `kit-growth` |
 | Status | Living implementation specification |
 | Runtime modes | Full local API product + credential-free browser demo |
-| Deployment target | Vercel for `apps/web` demo mode; Rails infrastructure remains local |
-| Last reviewed | 2026-07-04 |
+| Deployment target | Vercel for `apps/web` demo mode. Rails infrastructure runs locally. |
+| Last reviewed | 2026-12-03 |
 
+API mode uses Mailpit for mail delivery, local disk for media, and fixture-backed Unsplash and Kit integrations. Demo mode runs in the browser with deterministic repositories and simulated providers. Both modes support product verification without SaaS credentials.
 
+Exact versions and lockfiles define the supported stack. The runtime pins are Node.js 24.23.0 and Ruby 4.0.10. The Rails image pipeline uses `image_processing` 2.2.2 with MiniMagick. GitHub Actions use full commit SHA pins. [Dependency compatibility decisions](README.md#dependency-compatibility-decisions)
 
-**Local development constraint:** Local runs avoid external SaaS dependencies. API mode uses Mailpit for mail delivery, MinIO for object storage, Imgproxy for images, and fixture-backed Unsplash/Kit integrations. Demo mode needs none of those services: it uses deterministic browser-local repositories and fake providers. No live SaaS credentials or outbound SaaS calls are required.
+## Contents
 
-**Version compatibility policy:** Exact versions and lockfiles define the supported stack. `@types/node` remains on 24.x with the Node 24 runtime; ESLint remains on 9.x because ESLint 10.6.0 is incompatible with the React plugin bundled by the current Next.js lint stack; `image_processing` remains on 1.14.x until its 2.x image-pipeline migration is tested. GitHub Actions stay SHA-pinned and major action upgrades must pass the complete CI/deployment workflow on their Dependabot branches before merge.
-
-## Table of Contents
 - [UI Anchors](#1-ui-anchors)
 - [UX Design System](#2-ux-design-system-consistency-rules)
 - [Architecture and Sequence Tables](#3-architecture-and-sequence-tables)
@@ -27,8 +26,8 @@
 - [Screen to Route to Component Mapping](#6-screen-to-route-to-component-mapping-exact-filenames)
 - [Error, Empty, Loading, and Permission States](#7-error-empty-loading-and-permission-states)
 - [API Surface](#8-api-surface-current)
-- [Postgres Data Model](#9-postgres-data-model)
-- [Event Store (Postgres + Cassandra)](#10-event-store-postgres--cassandra)
+- [PostgreSQL Data Model](#9-postgresql-data-model)
+- [Event Store (PostgreSQL + Cassandra)](#10-event-store-postgresql--cassandra)
 - [Verification Contract](#11-verification-contract)
 
 ---
@@ -44,15 +43,17 @@ These visual anchors are used for fidelity targets (spacing, tone, interactions)
 - Growth creation entry, forms, landing pages, and templates
 - Recommendations and Creator Profile
 - Growth Command Center
+- Apps repair review and delivery history
 - Public creator profile, landing page, and form
 
-> **Design position:** Kit Creator OS is a cohesive Kit-inspired product experience, not a pixel-for-pixel replica. It should preserve Kit's creator-first hierarchy, calm density, direct language, and familiar interaction patterns while presenting an honest deterministic demo.
+> **Design position:** Use a creator-first hierarchy, compact controls, and familiar navigation. Label synthetic data and simulated actions at the point where people use them.
 
 ---
 
 ## 2. UX Design System (Consistency Rules)
 
 ### 2.1 Visual style
+
 - **Page background:** Warm ivory (`#fffdfa`) across the app shell.
 - **Surfaces:** Warm white (`#fffefa`) cards and popovers with muted cream (`#f7f6f2`) secondary regions.
 - **Cards:** `10px` radius, `#deded9` border, and a one-pixel optical shadow rather than elevated panels.
@@ -61,6 +62,7 @@ These visual anchors are used for fidelity targets (spacing, tone, interactions)
 - **Density:** Compact product controls inside generous page rhythm. Standard content spacing is `space-y-8`, with a responsive `16/24/32px` horizontal shell gutter.
 
 ### 2.2 Typography
+
 - **Product UI/body:** Libre Franklin through `--font-sans`, with system-sans fallbacks.
 - **Display and page headings:** Inter through `--font-display`; standard page titles are `32px`, bold, and tightly tracked.
 - **Editorial/creator options:** Playfair Display, Merriweather, Open Sans, Lato, Roboto, Georgia, Times, Courier, and system choices are available through editor settings.
@@ -68,7 +70,9 @@ These visual anchors are used for fidelity targets (spacing, tone, interactions)
 - **Rule:** Serif typography belongs to creator/editor content when selected. Product shell headings use the display sans family for cross-screen consistency.
 
 ### 2.3 Design tokens (Tailwind CSS variables)
-Reflecting `globals.css` implementation:
+
+Core tokens from the [web stylesheet](apps/web/app/globals.css).
+
 ```css
 :root {
   --bg: #fffdfa;
@@ -97,6 +101,7 @@ Reflecting `globals.css` implementation:
 ```
 
 ### 2.4 Layout rules (global)
+
 - **App max width:** `max-w-[1600px]` centered shell for data-rich product pages.
 - **Page padding:** `px-4 sm:px-6 lg:px-8`, `pt-8`, and `pb-16` in the shared shell.
 - **Header pattern:** Sticky `64px` product bar with Kit wordmark, desktop product navigation, command/help/notification controls, and the account menu.
@@ -107,18 +112,19 @@ Reflecting `globals.css` implementation:
 - **Cards:** `rounded-[10px] border-border bg-surface shadow-card`; template media uses consistent aspect ratios with persistent actions.
 
 ### 2.5 Interaction conventions
+
 - **Navigation:** Grow, Send, Automate, Earn, and Learn expose keyboard-accessible Radix navigation menus; mobile uses one product dropdown.
 - **Lightweight actions** (Publish/Share, Create menu) are popovers/dropdowns, not full pages.
 - **Heavy editors** (Landing page editor, Broadcast editor) are full routes.
 - **Settings sub-editors** (Incentive email, domain verification) are dialogs over the settings page.
-- **Selectors and menus:** Use shared Radix `Select` and `DropdownMenu` wrappers; do not introduce native-looking one-off dropdowns into product surfaces.
+- **Selectors and menus:** Prefer shared Radix `Select` and `DropdownMenu` wrappers in product surfaces. The Welcome monitor uses labeled native selects for its sample form and sequence.
 - **Email formatting:** Broadcast and template editors share `EmailFormattingToolbar`; icon-only controls expose names, pressed states, focus rings, and disabled states consistently.
 - **Loading/error/empty:** Each data surface owns a deterministic loading state and a recoverable error or empty state; demo runtime must not expose raw network failures.
 - **External effects:** Demo email, webhooks, billing, Kit, media, and public submissions are visibly simulated and remain same-origin.
 
 ### 2.6 Product identity and copy
 
-- **Canonical customer-facing name:** Kit Creator OS.
+- **Product name:** Kit Growth.
 - **Seeded workspace:** The Sunday Dispatch, owned by the simulated creator Alex Morgan.
 - **Voice:** Direct, calm, creator-oriented, and explicit about what is simulated.
 - **Naming rule:** “Kit Builders” is a legacy repository-era label and should not be introduced into new product UI or documentation. Existing customer-facing occurrences are migration debt.
@@ -128,30 +134,41 @@ Reflecting `globals.css` implementation:
 
 ## 3. Architecture and Sequence Tables
 
-### 3.1 High-level system architecture (diagram source)
-The maintained Mermaid source lives in `docs/architecture.md`; `system_architecture.png` is the rendered repository artifact. Both reflect the service boundaries defined in `compose.yml`.
+### 3.1 High-level system architecture
 
-**Architecture verification:** the diagram and sequence tables reflect Sidekiq jobs and the event store adapters (Postgres or Cassandra).
+| Boundary | Current implementation |
+|---|---|
+| Demo web | Next.js serves seeded public content and loads browser-local product and integration repositories. Vercel hosts this mode. |
+| Local API | Next.js calls Rails over HTTP. PostgreSQL stores domain records and is the default event store. |
+| Background work | Redis backs Sidekiq. The worker polls PostgreSQL for pending integration attempts and due broadcast batches. |
+| Local providers | Mailpit receives email, Rails stores media on disk, and Kit and Unsplash calls use fixtures. |
+| Optional event adapter | Cassandra exercises event-store parity. Certified experiment and welcome enrollment measurement use PostgreSQL. |
+
+[Docker Compose](compose.yml) defines the local services. [The original architecture sketch](system_architecture.png) records an earlier design with proposed external services.
 
 ### 3.2 Email sending pipeline (sequence table)
+
 | Step | Actor | Action | Notes |
 |---:|---|---|---|
-| 1 | User | Clicks Send Broadcast | Web UI validates + confirms audience |
-| 2 | Web | `POST /v1/broadcasts/:id/send` | Includes `Idempotency-Key` |
-| 3 | API | Creates send batch + recipients | Postgres transaction |
-| 4 | API | Enqueues Sidekiq jobs | Batch job per send batch |
-| 5 | Sidekiq | Renders + sends email | `Broadcasts::RenderService` -> `BroadcastMailer` (SMTP via Mailpit) |
+| 1 | Creator | Reviews and approves a broadcast | Selects an active audience and immediate or scheduled delivery |
+| 2 | Web | `POST /v1/broadcasts/:id/send` | Includes `Idempotency-Key`, audience, and an optional future `scheduled_for` |
+| 3 | API | Writes batch and recipients in one transaction | Snapshots sender, subject, rendered content, audience, and recipient addresses |
+| 4 | API and Sidekiq | Dispatch the batch when due | The worker recovers due or interrupted batches using dispatch and processing leases |
+| 5 | Sidekiq | Sends approved email through Mailpit | Rechecks active subscriber status and address before SMTP. Interrupted or ambiguous attempts are marked uncertain. |
 | 6 | Mailpit | Captures delivery | Inspect in Mailpit UI |
-| 7 | API | Accepts webhook payloads | `POST /v1/webhooks/mailpit` |
-| 8 | Sidekiq | Writes events + rollups | `IngestEventJob` -> EventStore + `daily_rollups` |
+| 7 | API | Accepts signed open and click observations | The public routes use recipient-bound tokens. Clicks redirect to the approved destination. Workspace admins can also simulate engagement with local Mailpit fixtures. |
+| 8 | Sidekiq and PostgreSQL | Write one engagement event per recipient and type | The event advances the recipient’s engagement timestamp and updates rollups. |
+
+Cancel a scheduled broadcast before it starts to return it to draft and cancel its queued recipients. Browser-demo schedules settle locally when Broadcasts is opened after the scheduled time.
 
 ### 3.3 Event ingestion pipeline (sequence table)
+
 | Step | Actor | Action | Notes |
 |---:|---|---|---|
-| 1 | Browser/ESP | `GET /v1/pixel.gif` or `POST /v1/events` | `X-Workspace-ID` scopes the event |
+| 1 | Authenticated API client | `POST /v1/events` | Bearer token and `X-Workspace-ID` prove membership |
 | 2 | API | Validates + normalizes | Adds workspace and content context |
 | 3 | API | Enqueues ingest job | Returns 202 immediately |
-| 4 | Sidekiq | Writes to event store | Postgres or Cassandra adapter |
+| 4 | Sidekiq | Writes to event store | PostgreSQL or Cassandra adapter |
 | 5 | Sidekiq | Updates rollups | Writes to `daily_rollups` |
 
 ### 3.4 Runtime and public-content resolution
@@ -164,45 +181,58 @@ The web application supports two explicit modes behind shared `AppServices` cont
 | Private product data | Rails API and local infrastructure | Versioned IndexedDB state with deterministic in-memory fallback |
 | Server-rendered public records | Rails public endpoints | `lib/publicContent.ts` and the deterministic Sunday Dispatch seed |
 | Form and landing-page submissions | Rails submission endpoints | Browser-local fake submissions that create local subscribers |
-| External providers | Local adapters such as Mailpit/MinIO and fixture Kit data | Deterministic fake mailer, webhook, billing, media, and Kit providers |
+| Capture draft previews | Workspace-scoped Rails records | Browser-local draft snapshots |
+| Integration health | Workspace-scoped Rails receipts and attempts, Sidekiq, and PostgreSQL events | Browser-local fixture verification, receipts, attempts, and event-derived reports |
+| External providers | Mailpit, local media storage, and fixture Kit data | Deterministic fake mailer, webhook, billing, media, and Kit providers |
 
 Server Components cannot read browser IndexedDB. Public profile, form, and landing-page routes therefore resolve through `lib/publicContent.ts`, which preserves one published-record contract across both runtimes. In demo mode, only published fixtures are returned; unknown handles, unknown IDs, and draft landing pages return 404. Next.js 16 dynamic route parameters are asynchronous and must be awaited before this lookup.
 
-Public submission components depend on `GrowthContentRepository` instead of calling `ApiClient` directly. This keeps the browser demo same-origin and credential-free while leaving the API implementation behind the same interface.
+Public submission components use `GrowthContentRepository` in both modes. API-mode public calls omit bearer credentials and workspace headers. Published captures use structured styling and omit publisher-supplied CSS and header code. Redirects carry no subscriber data.
 
 ### 3.5 Deployment architecture
 
-Only `apps/web` is deployed to Vercel, always in demo mode. Rails, Sidekiq, Postgres, Redis, Cassandra, Mailpit, MinIO, and Imgproxy remain part of the full local/API product runtime.
+Vercel receives only the prebuilt `apps/web` demo. Rails and its infrastructure stay local.
 
 | Gate | Preview pull request | Protected production branch |
 |---|---|---|
 | Workflow | `.github/workflows/deploy-preview.yml` | `.github/workflows/deploy-production.yml` |
-| Authorization | `preview` GitHub environment | `production` GitHub environment |
-| Required secrets | `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, `VERCEL_AUTOMATION_BYPASS_SECRET` | Same four secrets |
-| Local proof | Web check plus desktop/mobile demo E2E | Same product gate |
-| Build | `vercel pull`, `vercel build --target=preview` | `vercel pull`, `vercel build --prod` |
-| Release | Prebuilt preview deployment | Staged prebuilt deployment, verification, then promotion |
-| Post-deploy proof | Protected route/header smoke, deployed E2E, retained browser report | Same checks before production promotion |
+| Trigger and proof | Internal PR to `main` passes web checks and desktop/mobile browser journeys | Successful CI on `main` or manual dispatch on `main`. Verify the exact current SHA against full CI. |
+| Build | Credential-free runner archives only the prebuilt preview | Credential-free runner archives only the prebuilt production output |
+| Publisher | Fresh runner uses the trusted base revision's scripts and the `preview` GitHub environment | Fresh runner uses the verified candidate's scripts and the `production` GitHub environment |
+| Hosted checks | Verify protected routes and headers, raw poster bytes, and the candidate commit marker | Verify protected smoke and staged browser journeys. Recheck current `main` and full CI before promotion, then verify the public alias. |
 
-Both workflows run `scripts/require_vercel_credentials.sh` immediately after checkout. Missing deployment authorization must fail before dependency installation; it must never reach Vercel as `--token=""`. Deployment credentials authorize infrastructure only and are never application runtime credentials.
+Scope Vercel upload credentials to the publishing step and scope protection-bypass credentials to hosted checks. Protected browser tests exchange the bypass credential for a deployment-scoped cookie and disable tracing. The runbook records local, preview, and production evidence separately. [Deployment runbook](docs/deployment-runbook.md)
+
+### 3.6 Welcome Sequence Health and repair replay
+
+1. The operator connects a fixture account, selects a form and sequence, and runs a sample signup. API mode commits the receipt and a pending attempt to PostgreSQL. The receipt pins the fixture body bytes, version, and SHA-256. The browser demo stores the same information locally.
+2. Sidekiq dispatches queued attempts and scans for missed enqueues every five seconds. A lease limits duplicate dispatch. An attempt that remains queued for 45 seconds becomes failed and replayable. Late jobs cannot replace a terminal attempt.
+3. Fixture processing validates timestamped signatures and derives event IDs from the connection and provider event IDs. API writes use the existing event store. The report scopes events to the workspace, connection, and monitored form and sequence.
+4. The report counts the earliest opt-in per subscriber once its 24-hour window closes. An enrollment counts when its event time is within that window. The UI displays pending opt-ins, eligible and enrolled counts, the enrollment rate, median delay, and freshness.
+5. The operator reviews the recorded patch and independent fixture results. Approval creates a recovery receipt linked to the original signup and the verified repair digest. Its fixture replays the original opt-in and adds the missing enrollment. The opt-in deduplicates, so enrollment moves from one of three to two of three. Review and replay history keep the before and after counts, evidence digest, and attempt outcomes.
+6. Replay of the recovery receipt suppresses both duplicate events. A paused monitor stops fixture processing, with resume, replay, and disconnect available from its Apps card.
+
+The independent Ruby evaluation uses the same response parser, retry policy, and manifest for the welcome lookup variants and the tag-to-automation fixture. The recorded baseline fails all three wire cases, and the candidate passes all three. The tag fixture demonstrates response-contract reuse through the same evidence pipeline. [Integration ADR](docs/adr/0001-credential-free-integration-processing.md) · [Repair walkthrough](docs/kit-rate-limit-maintenance.md)
 
 ---
 
 ## 4. Project and App Codebase Structure
 
 ### 4.1 Project/folder structure (monorepo)
+
 ```text
 .
 ├─ compose.yml                 # Docker Compose for web, api, sidekiq, postgres, redis, event store
 ├─ Makefile                    # Common dev tasks (setup, build, test)
 ├─ README.md                   # Project overview
 ├─ design.md                   # Design doc
-├─ system_architecture.png     # Rendered architecture artifact
+├─ system_architecture.png     # Historical architecture sketch
 ├─ apps/
-│  ├─ api/                     # Rails API app (JSON, Sidekiq, Redis, Postgres, event store)
+│  ├─ api/                     # Rails API app (JSON, Sidekiq, Redis, PostgreSQL, event store)
 │  └─ web/                     # Next.js 16 + React 19 app (App Router, Tailwind, Radix/shadcn)
 ├─ docker/                     # Local service configs (event store, mocks)
-├─ docs/architecture.md        # Maintained Mermaid architecture source
+├─ docs/                       # Roadmap, ADR, repair walkthrough, and deployment runbook
+└─ scripts/                    # Local journeys, fixture evaluation, and release gates
 ```
 
 **Implemented product surface**
@@ -218,12 +248,13 @@ Both workflows run `scripts/require_vercel_credentials.sh` immediately after che
 - Docker services in `compose.yml` are the source of truth for local infra.
 
 ### 4.2 Next.js route groups
+
 - `apps/web/app/(onboarding)/...` - signup + onboarding flow
 - `apps/web/app/(app)/...` - authenticated app shell
-- `apps/web/app/(public)/...` - credential-free creator profile and published capture pages (`/[handle]`, `/p/[slug]`, `/forms/[id]`)
-- `apps/web/app/api/...` - Next route handlers
+- `apps/web/app/(public)/...` - credential-free creator profile and published capture pages (`/[handle]`, `/p/[slug]`, `/forms/[id]`). The landing page route accepts a stable API publication reference in the `[slug]` segment.
 
 ### 4.3 Component folder conventions
+
 - `apps/web/components/shell/*` - app shell, nav, header, layout primitives
 - `apps/web/components/states/*` - error/empty/loading/permission screens
 - `apps/web/components/<domain>/*` - feature components (dashboard, subscribers, grow, send...)
@@ -231,6 +262,7 @@ Both workflows run `scripts/require_vercel_credentials.sh` immediately after che
 - `apps/web/lib/*` - API client, runtime selection, public-content resolver, service contracts/adapters, demo seed/store, editor helpers, fonts, form fields, and shared utilities
 
 ### 4.4 Rails app structure (backend)
+
 - `apps/api/app/controllers` - JSON controllers and versioned routes (`V1::...`)
 - `apps/api/app/models` - core domain models + query scopes
 - `apps/api/app/services` - domain services (broadcast rendering, segments, grow, event store, rollups)
@@ -287,6 +319,7 @@ All routes below assume the authenticated shell unless noted.
 **Entry routes:**
 - `apps/web/app/page.tsx` renders `components/demo/DemoLandingPage.tsx` in demo mode and redirects to the dashboard in API mode.
 - `apps/web/app/(onboarding)/signup/page.tsx` provides simulated demo authentication or the API-backed signup/login path.
+- Signup and onboarding share `components/onboarding/WorkspacePreview.tsx`, a 960 × 720 screenshot of the Sunday Dispatch workspace at `/onboarding/video-preview.png?v=workspace-2`. The onboarding step indicator exposes the current step and supports keyboard navigation.
 - `apps/web/app/demo/page.tsx` renders `components/demo/DemoBootstrap.tsx`, initializes deterministic browser state, and navigates to the seeded dashboard with a watchdog fallback.
 
 **Route layout:** `apps/web/app/(app)/layout.tsx`
@@ -306,7 +339,7 @@ All routes below assume the authenticated shell unless noted.
 - `components/shell/Breadcrumbs.tsx`
 
 **Identity contract:**
-- Root metadata uses “Kit Creator OS.”
+- Root metadata uses “Kit Growth.”
 - Product-shell wordmark is “Kit,” with a “Demo” badge only in demo mode.
 - The public entry must migrate remaining legacy “Kit Builders” customer-facing copy to the canonical product name.
 
@@ -334,6 +367,7 @@ All routes below assume the authenticated shell unless noted.
 
 **Behavior:**
 - Dashboard data resolves through `AppServices.dashboard` in both runtimes.
+- The public entry and Dashboard link to `/automations/integrations?app=welcome-sequence-health`. The Apps header links to the monitor on the same screen.
 - The Growth Command Center supports deterministic creator scenarios and 7/30/90-day analysis windows.
 - Funnel, cohort, opportunity, experiment/readout, and portfolio simulations remain traceable to the shared growth service boundary.
 - Command Center loading, empty, error, permission, and stale states are directly testable through route state.
@@ -346,8 +380,8 @@ All routes below assume the authenticated shell unless noted.
 
 **Data dependencies**
 - API: `GET /v1/dashboard`, `GET /v1/analytics/broadcasts`, `GET /v1/analytics/broadcasts/latest`
-- Postgres tables: `workspaces`, `subscribers`, `broadcasts`, `broadcast_send_batches`, `purchases`, `daily_rollups`
-- Event store: `events` (Postgres) or `events_by_day` (Cassandra)
+- PostgreSQL tables: `workspaces`, `subscribers`, `broadcasts`, `broadcast_send_batches`, `purchases`, `daily_rollups`
+- Event store: `events` (PostgreSQL) or `events_by_day` (Cassandra)
 
 ### 6.3 Subscribers (Overview + List)
 
@@ -427,7 +461,7 @@ All routes below assume the authenticated shell unless noted.
 
 **Data dependencies**
 - API: `GET /v1/grow/content?type=landing_page|form&start=YYYY-MM-DD&end=YYYY-MM-DD`
-- Postgres: `forms`, `landing_pages`, `form_submissions`, `daily_rollups`
+- PostgreSQL: `forms`, `landing_pages`, `form_submissions`, `daily_rollups`
 - Event store: page_view events aggregated into `daily_rollups`
 
 ### 6.7 Capture Type Selection Wizard (Form vs Landing Page)
@@ -453,7 +487,7 @@ All routes below assume the authenticated shell unless noted.
 **Behavior:**
 - Filters are driven by categories derived from loaded templates.
 - Choose creates a browser-local or API-backed landing page from the template document and opens its editor.
-- Card preview opens the available thumbnail; the dedicated `apps/web/app/(app)/grow/templates/[id]/preview/page.tsx` route renders structure and details when linked directly.
+- `components/grow/TemplateArtwork.tsx` renders seeded previews from their own template documents. The card opens a preview dialog. The `apps/web/app/(app)/grow/templates/[id]/preview/page.tsx` route renders template structure and details from a direct link.
 - Loading, empty, missing-preview, and creation-failure states use product-system feedback rather than raw fetch errors.
 
 **Data dependencies**
@@ -477,6 +511,8 @@ All routes below assume the authenticated shell unless noted.
 - `components/editor/publish/PublishPopover.tsx`
 - `components/share/EmbedDialog.tsx`
 
+The form and landing-page preview routes share `components/editor/SavedCapturePreview.tsx`. Demo previews stay browser-local. API previews read saved records through the authenticated workspace repository.
+
 ### 6.10 Landing Page Editor
 
 **Route:** `apps/web/app/(app)/grow/landing-pages/[id]/edit/page.tsx`
@@ -499,13 +535,13 @@ All routes below assume the authenticated shell unless noted.
 - `components/share/EmbedDialog.tsx`
 
 **Context sidebar modes**
-- Global styles (heading/body fonts, background color/alpha, card color, custom CSS)
+- Global styles (heading and body fonts, background color and opacity, card color)
 - Image, gallery, form, and features panels depending on selected block
 
 **Advanced settings behavior**
 - Return visitor behavior: show form, hide form, or replace form with custom content.
-- Send subscriber data to the thank-you page when redirecting.
-- Analytics IDs and custom header code persist in `settings.advanced`.
+- Post-submission behavior can show a message, show the thank-you page, or follow an allowed URL.
+- Public rendering uses structured settings. Existing saved analytics IDs, custom header code, and custom CSS are excluded from public rendering.
 
 **Block content storage**
 Landing page content is stored in `settings.editor.content` so the preview and editor use the same data.
@@ -541,6 +577,7 @@ Thank-you page content lives in `settings.editor.thankYouContent` with the same 
 
 **Usage**
 - Editor background uploads use `/v1/media_assets`.
+- Raster images can render inline. Other file types download as attachments with `application/octet-stream`.
 - Template creation uses Unsplash fixtures for sample imagery.
 
 ### 6.12 Reports Drawer (Editors)
@@ -577,6 +614,8 @@ Thank-you page content lives in `settings.editor.thankYouContent` with the same 
 - `components/editor/email/SubjectLineInput.tsx`
 - `components/editor/email/EditorSidebar.tsx`
 
+On phones, the editor actions wrap onto their own row and the message settings stack below the editor. The publish review also gives its actions a separate row at narrow widths.
+
 ### 6.15 Broadcast Publish & Share
 
 **Route:** `apps/web/app/(app)/send/broadcasts/[id]/publish/page.tsx`
@@ -586,7 +625,8 @@ Thank-you page content lives in `settings.editor.thankYouContent` with the same 
 - `components/broadcasts/publish/SchedulePicker.tsx`
 
 **Backend wiring:**
-- `POST /v1/broadcasts/:id/send` supports `Idempotency-Key`.
+- Review gives the creator the rendered email, sender details, recipient count, and a revision for the draft and eligible audience. Sending requires the revision, selected audience, and `Idempotency-Key`. Pass an optional future ISO 8601 `scheduled_for` with a time zone.
+- The revision prevents approval after content or audience changes. Scheduled approval retains the reviewed content and recipient snapshot. The delivery job checks current consent and address before each SMTP handoff. It safely retries connection failures and records delivery as uncertain when the handoff outcome is unknown.
 
 ### 6.16 Sequences
 
@@ -616,10 +656,9 @@ Thank-you page content lives in `settings.editor.thankYouContent` with the same 
 
 **Components:**
 - `components/profile/CreatorProfileEditor.tsx`
-- `components/profile/ProfileViewTracker.tsx`
 
 **Public capture routes:**
-- `apps/web/app/(public)/p/[slug]/page.tsx` -> `/p/sunday-dispatch`
+- `apps/web/app/(public)/p/[slug]/page.tsx` serves `/p/sunday-dispatch` in the seeded demo and `/p/~<landing page UUID>` for API-published landing pages.
 - `apps/web/app/(public)/forms/[id]/page.tsx` -> `/forms/demo-form-activation`
 - `components/editor/LandingPagePreview.tsx` renders and submits a published landing page.
 - `components/forms/PublicForm.tsx` renders and submits a published form with programmatically associated labels.
@@ -627,6 +666,7 @@ Thank-you page content lives in `settings.editor.thankYouContent` with the same 
 **Runtime behavior:**
 - `lib/publicContent.ts` resolves creator profiles, published landing pages, and published forms.
 - API mode delegates reads to the Rails public endpoints below.
+- Unique historical landing-page slugs stay bound to the published record that owned them at migration. Ambiguous historical links must be replaced with the canonical share URL.
 - Demo mode reads the deterministic Sunday Dispatch seed on the server and makes no Rails request.
 - Demo form and landing-page submissions use `AppServices.growthContent`, persist fake subscribers in browser-local state, and make no external request.
 - Draft landing pages and missing public records return the standard Next.js 404.
@@ -715,14 +755,18 @@ Actions:
 
 **Backend wiring:**
 - `GET /v1/public/creator_profiles/:handle`
-- `GET /v1/public/landing_pages/:slug`
+- `GET /v1/public/landing_pages/:reference` uses `~<landing page UUID>` or a bound historical slug
 - `GET /v1/public/forms/:id`
 
 In demo mode these frontend routes use `lib/publicContent.ts`; the Rails endpoints are not called.
 
 ### 6.25 Apps & Integrations
 
-**Route:** `apps/web/app/(app)/settings/integrations/page.tsx`
+The Apps route is `/automations/integrations`. [KitFixtureExplorer](apps/web/components/integrations/KitFixtureExplorer.tsx) selects Welcome Sequence Health, Purchase-to-Tag Health, or Operations from the `app` query parameter. [IntegrationHealth](apps/web/components/integrations/IntegrationHealth.tsx) renders both monitors and opens [MaintenanceDrill](apps/web/components/integrations/MaintenanceDrill.tsx) for review. [AppsOperations](apps/web/components/integrations/AppsOperations.tsx) compares delivery and recovery across the two workflows.
+
+Connect the sample account and select a form and sequence. Simulate a signup to review a missed enrollment. The approval panel starts with the diagnosis and patch summary. **View source diff** and **Independent evaluation evidence** disclose the underlying changes and fixture results. Recorded repair time uses the timestamps of the observed failing and passing runs. Reviewer time measures the current approval separately. Declining leaves the measured outcome intact. Approval replays the original signup, and **View replay result** opens the result after processing. Delivery history records the result and supports another replay. The same screen supports pause, resume, and disconnect. [Repair walkthrough](docs/kit-rate-limit-maintenance.md)
+
+**Integration settings route:** `apps/web/app/(app)/settings/integrations/page.tsx`
 
 **Components:**
 - `components/integrations/IntegrationsGrid.tsx`
@@ -730,7 +774,7 @@ In demo mode these frontend routes use `lib/publicContent.ts`; the Rails endpoin
 - `components/integrations/ConnectIntegrationDialog.tsx`
 - `components/integrations/WebhookEndpointsTable.tsx`
 
-**Backend wiring:**
+**Integration settings endpoints:**
 - `GET /v1/integrations`
 - `POST /v1/integrations/:id/connect`
 - `GET /v1/webhook_endpoints`
@@ -748,10 +792,9 @@ In demo mode these frontend routes use `lib/publicContent.ts`; the Rails endpoin
 - Route: `apps/web/app/(app)/send/snippets/page.tsx`
 - Components: `components/shell/PageHeader.tsx`, `components/states/EmptyState.tsx`
 
-**Automations (rules + RSS + integrations)**
-- Routes: `apps/web/app/(app)/automations/rules/page.tsx`, `apps/web/app/(app)/automations/rss/page.tsx`, `apps/web/app/(app)/automations/integrations/page.tsx`
-- Rules/RSS components: `components/shell/PageHeader.tsx`, `components/states/EmptyState.tsx`
-- Integrations renders the interactive, fixture-backed `components/integrations/KitFixtureExplorer.tsx`; it must not require Kit credentials or make outbound Kit requests.
+**Automation rules and RSS**
+- Routes: `apps/web/app/(app)/automations/rules/page.tsx`, `apps/web/app/(app)/automations/rss/page.tsx`
+- Components: `components/shell/PageHeader.tsx`, `components/states/EmptyState.tsx`
 
 **Learn**
 - Routes: `apps/web/app/(app)/learn/docs/page.tsx`, `apps/web/app/(app)/learn/community/page.tsx`
@@ -772,6 +815,8 @@ Shared state presentation follows the same visual pattern:
 - Outline secondary action
 - Warm-white surface, `10px` border radius, and standard border token
 - No raw stack traces, transport errors, or fake-success claims in customer-facing copy
+- Report missing or immature enrollment data explicitly. Display the pending cohort separately and offer replay for expired deliveries.
+- Block a repair with stale monitor or evidence inputs. Preserve existing attempts in delivery history when a monitor is paused.
 
 **Shared state components**
 - `components/states/EmptyState.tsx`
@@ -791,17 +836,21 @@ Shared state presentation follows the same visual pattern:
 ## 8. API Surface (Current)
 
 ### 8.1 Conventions
+
 - **Base path:** `/v1`
-- **Workspace scoping:** pass `X-Workspace-ID` (preferred) or `workspace_id` for workspace-scoped endpoints.
+- **Workspace scoping:** send the session bearer token and `X-Workspace-ID` or `workspace_id` to workspace-scoped endpoints. Rails checks membership.
+- **Platform controls:** feature flag updates and experiment updates or lifecycle commands also require the current user ID in the comma-separated `PLATFORM_OPERATOR_USER_IDS` list. Workspace roles have separate permissions.
 - **Errors:** endpoints return JSON with either `{ error: ... }` or `{ errors: ... }`.
 - **Profile writes:** Creator Profile updates accept only the documented nested profile fields; unknown keys are discarded before persistence.
 - **Dynamic filters:** Subscriber reporting and segmentation build allowlisted Arel expressions rather than interpolating request-controlled column names.
 - **Media storage:** Local files use UUID-based keys with an optional short alphanumeric extension. Model metadata cannot introduce directory traversal.
 
 ### 8.2 Health
+
 - `GET /health`
 
 ### 8.3 Auth + sessions
+
 - `POST /v1/sessions`
 - `GET /v1/current_user`
 - `GET /v1/auth/current`
@@ -849,7 +898,37 @@ Shared state presentation follows the same visual pattern:
 - `GET /v1/kit/endpoints`
 - Credential-free mode is fail-closed: `KIT_API_MODE=fixture`, `ENABLE_LIVE_KIT_API=false`, and no API key.
 
-**Subscribers**
+**Welcome Sequence Health**
+
+- `GET /v1/welcome_sequence_health` reads the monitor, derived report, and a cursor-paginated delivery history in one consistent snapshot. The latest replay outcome and pending attempt are available on every page.
+- `POST /v1/welcome_sequence_health` accepts `connect`, `configure`, `sample_signup`, `approve_simulation`, `replay`, `pause`, `resume`, `expire`, and `disconnect` for a workspace owner or admin.
+- Configure and signup commands select a supported `form_id` and `sequence_id`. Signup and approval use the current `connection_id`. A repair approval includes `repair_receipt_id`, a UUID `request_id`, and the verified `evidence_digest`. Replay targets `receipt_id` and can reuse a UUID request ID for retry safety.
+- The repair can select `repair_fixture_id` of `welcome-recovery` or `welcome-exhausted`. The first is the default. Both runtimes run the approved lookup against a synthetic transport and advance a virtual clock through the adapter’s wait policy. Recovery emits an enrollment for the original signup only after a matching successful response. Exhaustion preserves the enrollment count and leaves the original signup eligible for the recovery scenario.
+- Receipts show the HTTP status at each virtual attempt, omit response bodies, and retain the before and after counts across reloads. The 90-second walkthrough is linked from the demo entry and lives in the existing Apps route.
+- Commands use synthetic deliveries and the certified PostgreSQL event adapter. See the [integration ADR](docs/adr/0001-credential-free-integration-processing.md) for the receipt and attempt contract.
+
+**Purchase-to-Tag Health**
+
+- `GET` and `POST /v1/purchase_to_tag_health` use the same snapshot, receipt pagination, and connection-scoped command contract. The compatible wire fields `form_id` and `sequence_id` select a checkout product and buyer tag. `report.enrolled_count` counts purchases with a confirmed tag.
+- Each workspace has a separate monitor per workflow. Each monitor has its own connection generation and delivery history. The demo scopes its browser state the same way.
+- The tag acknowledgement inherits the original order and buyer from the pinned checkout delivery. Coverage joins the checkout and acknowledgement by order within the configured product and tag pair. An order enters the denominator when the full 24-hour window closes. The numerator requires confirmation within that window.
+- After review, the shared timed runner resolves the verified `tag-handoff` fixture. It produces the acknowledgement only after a successful, validated response. The original order and resolved acknowledgement are reused on replay. See the [integration ADR](docs/adr/0001-credential-free-integration-processing.md) for event identity and receipt invariants.
+
+**Apps operations**
+
+The **Operations** tab reads both authenticated workflow snapshots with `include_operations=true` and refreshes every five seconds while visible. Demo mode derives the same summaries from workflow-scoped browser state. Rails reads the selected monitor, reports, and attempts under the existing snapshot lock. The summary uses all applicable attempts and receipts, independent of the visible delivery history page.
+
+| Metric | Population and calculation |
+| --- | --- |
+| Delivery success | Processed attempts divided by processed plus failed attempts in this connection, across monitored pairs. Pending attempts are excluded. |
+| p95 queue age | Nearest-rank 95th percentile of recorded queue ages for completed attempts in Rails. The demo has no worker queue. |
+| Recovery time | Median elapsed time from first processing of a missed sample to first processing of its successful repair for the selected pair. |
+| Human review time | Median elapsed time from opening a review to approving it, calculated from the measured durations stored on approved repair receipts for the selected pair. |
+
+Missing evidence produces an unavailable duration. Signup and checkout sample alerts open after the missed delivery is processed. A matching successful repair clears the alert. An unsuccessful repair can still contribute a timed human approval while leaving the alert open. The summary prefers the latest open alert and otherwise shows the latest cleared alert. Duplicate replay adds a new attempt and preserves the first recovery and approval durations.
+
+#### Subscribers
+
 - `GET /v1/subscribers`
 - `POST /v1/subscribers`
 - `GET /v1/subscribers/:id`
@@ -859,6 +938,10 @@ Shared state presentation follows the same visual pattern:
 - `GET /v1/subscribers/export`
 - `POST /v1/subscribers/import`
 - `POST /v1/subscribers/bulk`
+- Public captures default to email confirmation. Unsubscribed addresses require fresh confirmation on any capture. Bounced addresses and complaints stay suppressed. Confirmation uses a signed address-bound token, mutates only on POST, and records the time and associated submission for capture-originated requests. Returning subscribers can prove consent for a new capture, receive its sanitized incentive copy, and apply the selected published tags. The associated landing page can render its own thank-you blocks, or confirmation can open another published landing page in the same workspace. A Redis-backed per-capture/IP limit and per-address mail cap cover published forms and landing pages.
+- Capture signup, API create, and import share the workspace and normalized-email unique index. After an empty lookup, a concurrent insert recovers inside a savepoint. The subscriber lock serializes submission creation. The two-request PostgreSQL regression verifies one submission, one confirmation email, and one increment per rollup. Unhandled unique conflicts return HTTP 409.
+- CSV export streams rows by descending creation time and ID, escapes formula-leading text, and disables caching. The `Escaped cells` column identifies which values receive the protective apostrophe. Import strips it only from explicitly marked cells. Subscriber deletion needs owner or admin access. Each bulk operation accepts up to 500 IDs.
+- Unsubscribe and bounce charts use stored transition timestamps. Old rows without those timestamps lack historical chart evidence. Signed opens and approved-link clicks are queued. Accepted observations advance engagement timestamps atomically, including when they arrive out of order. Engagement score distributions use one grouped query. Subscriber analytics groups daily engagement, sales and refunds, and subscriber status summaries in SQL. Distinct audience counts use raw rows so they retain their exact semantics across days and broadcasts.
 - `GET /v1/subscribers/:id/email_history`
 - `GET /v1/subscribers/:id/purchases`
 - `GET /v1/subscribers/:id/segments`
@@ -880,7 +963,8 @@ Shared state presentation follows the same visual pattern:
 - `POST /v1/forms/:id/publish`, `POST /v1/forms/:id/unpublish`
 - `GET /v1/forms/:id/reports`
 - `POST /v1/forms/:id/submissions`
-- Frontend public route: `/forms/:id`
+- `GET /v1/public/subscribers/confirm` previews the signed confirmation. `POST` applies it after explicit consent.
+- The frontend public form route is `/forms/:id`.
 
 **Landing pages**
 - `GET /v1/landing_pages`, `POST /v1/landing_pages`
@@ -888,9 +972,9 @@ Shared state presentation follows the same visual pattern:
 - `POST /v1/landing_pages/:id/publish`, `POST /v1/landing_pages/:id/unpublish`
 - `GET /v1/landing_pages/:id/reports`
 - `POST /v1/landing_pages/:id/submissions`
-- `GET /v1/public/landing_pages/:slug`
+- `GET /v1/public/landing_pages/:reference`
 - `GET /v1/public/forms/:id`
-- Frontend public route: `/p/:slug`
+- Frontend public route: `/p/:reference`. Publication returns the stable `/p/~<landing page UUID>` link. Public submissions locate the published capture by ID and record at most one opt-in per subscriber and capture in Rails.
 
 **Templates**
 - `GET /v1/templates`, `POST /v1/templates`
@@ -899,7 +983,9 @@ Shared state presentation follows the same visual pattern:
 **Broadcasts**
 - `GET /v1/broadcasts`, `POST /v1/broadcasts`
 - `GET /v1/broadcasts/:id`, `PATCH /v1/broadcasts/:id`, `DELETE /v1/broadcasts/:id`
-- `POST /v1/broadcasts/:id/send` (supports `Idempotency-Key`)
+- `POST /v1/broadcasts/:id/review` accepts an audience and returns preview HTML and a revision.
+- `POST /v1/broadcasts/:id/send` requires `Idempotency-Key`, the audience, and `review_revision`. Its optional `scheduled_for` accepts a future ISO 8601 timestamp with a time zone. The response is `202 Accepted` and identifies the send batch.
+- Cancel a queued schedule with `PATCH /v1/broadcasts/:id` and `{ "broadcast": { "status": "draft" } }`.
 
 **Sequences**
 - `GET /v1/sequences`, `POST /v1/sequences`
@@ -918,9 +1004,11 @@ Shared state presentation follows the same visual pattern:
 
 **Events + webhooks**
 - `GET /v1/events`, `POST /v1/events`
-- `GET /v1/pixel.gif`
-- `POST /v1/webhooks/mailpit`
-- `POST /v1/webhooks/mailhog`
+- `GET /v1/pixel.gif?token=<signed recipient token>` queues an open for a sent recipient. An expiring token supplies attribution from the persisted recipient.
+- `GET /v1/broadcast_click?token=<signed link token>` redirects to the original approved link and queues engagement when eligible.
+- `GET /v1/unsubscribe` displays a confirmation. `POST /v1/unsubscribe` accepts a signed recipient token and applies the suppression. Provider one-click unsubscribe requires the private HTTPS and DKIM configuration.
+- `POST /v1/webhooks/mailpit` and `POST /v1/webhooks/mailhog` accept scoped workspace-admin fixtures in development or test. Persisted engagement metadata excludes the raw provider payload.
+- `POST /v1/webhooks/sendgrid` accepts signed bounce and complaint feedback when explicitly enabled. [Private Rails configuration](docs/deployment-runbook.md#private-rails-configuration)
 
 **Media assets**
 - `GET /v1/media_assets`, `POST /v1/media_assets`
@@ -944,23 +1032,34 @@ Shared state presentation follows the same visual pattern:
 
 ---
 
-## 9. Postgres Data Model
+## 9. PostgreSQL Data Model
 
 ### 9.1 Data model notes
+
 - Primary keys are UUIDs for core tables.
 - Workspace-scoped data is keyed by `workspace_id`.
 - Editor documents are stored as JSON in `forms.document`, `landing_pages.document`, and `broadcasts.document`.
+- Broadcast batches snapshot approved content, scheduling time, and audience. Recipient rows preserve the address at approval and track delivery, cancellation, consent skips, and uncertainty.
+- Welcome receipts pin fixture input and link an approved recovery to its original signup. Attempt rows preserve dispatch and replay history. Enrollment is calculated from `events`.
 
 ### 9.2 Tables (from migrations)
+
+- `api_access_tokens`
 - `automation_runs`
 - `automations`
 - `broadcast_recipients`
 - `broadcast_send_batches`
 - `broadcasts`
 - `daily_rollups`
+- `event_projections`
 - `events`
+- `experiment_assignments`
+- `experiment_variants`
+- `experiments`
+- `feature_flags`
 - `form_submissions`
 - `forms`
+- `growth_readouts`
 - `idempotency_keys`
 - `integrations`
 - `landing_pages`
@@ -980,20 +1079,26 @@ Shared state presentation follows the same visual pattern:
 - `templates`
 - `users`
 - `webhook_endpoints`
+- `welcome_sequence_deliveries`
+- `welcome_sequence_delivery_attempts`
+- `welcome_sequence_monitors`
 - `workspace_memberships`
 - `workspaces`
 
 ---
 
-## 10. Event Store (Postgres + Cassandra)
+## 10. Event Store (PostgreSQL + Cassandra)
 
 ### 10.1 Adapter selection
-`EventStore` routes writes to Cassandra when `EVENT_STORE=cassandra`, otherwise it uses Postgres.
 
-### 10.2 Postgres adapter
+`EventStore` uses PostgreSQL by default. `EVENT_STORE=cassandra` selects the Cassandra adapter. Certified experiments, welcome enrollment measurement, and the signed broadcast engagement projection use PostgreSQL. Managed rollup rebuilds share a workspace lock with ingestion and require the PostgreSQL adapter. Experiment conversion rates use fully observed exposures and track pending exposures separately.
+
+### 10.2 PostgreSQL adapter
+
 `PostgresStore::EventsRepository` writes to the `events` table and exposes `write_event` + `fetch_events`.
 
 ### 10.3 Cassandra adapter
+
 `CassandraStore::EventsRepository` writes to the `events_by_day` table defined in `docker/cassandra/init.cql`.
 
 ```sql
@@ -1018,52 +1123,36 @@ Every implementation phase must remain independently testable in a local environ
 |---|---|---|
 | Demo repositories and fakes | `make smoke-demo` | Seeded domain services work without external endpoints |
 | Demo browser journey | `make e2e-demo` | Supported desktop/mobile interactions and same-origin network behavior |
+| API browser journey | `make e2e-api` | The matching browser journeys work through local Rails and Sidekiq |
 | Production compilation | `make build-demo` | Next.js demo builds with production settings |
 | Production-server smoke | `make smoke-production-demo` | Built demo boots and serves critical routes locally |
+| Independent repair evidence | `mise exec -- ruby scripts/record_kit_repair.rb --verify` | The committed baseline, candidate, patch, and pinned fixture results agree with the recorded evidence |
 | Complete repository gate | `make full-check` | Web, API, browser, accessibility, and workflow validation |
 
 ### 11.1 Release quality gates
 
-The release suite must satisfy every gate below:
-
-| Area | Required result |
-|---|---:|
-| Web lint and TypeScript | Passed with zero errors |
-| Web unit tests | 46 tests across 21 files passed |
-| Browser regression matrix | 128 desktop/mobile tests passed |
-| Route and mutation coverage | 48 seeded routes plus one mutation workflow per viewport |
-| Accessibility automation | Entry, Command Center, subscribers, subscriber profile, integrations, templates, and form settings have no serious/critical Axe findings |
-| Rails API | 131 examples passed against local Postgres, Redis, and Cassandra |
-| Ruby style | 232 files passed RuboCop |
-| Dependency security | npm audit and bundle-audit report zero known vulnerabilities |
-| Static security | No medium/high-confidence Brakeman findings; only the documented constrained `send_file` warning |
-| Production compilation | 58 routes compiled successfully |
-| Workflow validation | GitHub Actions YAML and Vercel credential guards passed |
-
-The browser matrix verifies same-origin behavior. A test fails if demo mode attempts an external request, emits a page/runtime error, renders a 404 for a supported seeded route, or regresses a covered mutation workflow.
+The browser matrix checks desktop and mobile Chromium, keyboard navigation, Axe, and both integration recovery paths. Demo cases fail on off-origin requests, runtime errors, or a missing seeded route. Rails cases verify workspace scoping, concurrent writes, replay safety, schema reproducibility, and the local mail path. [Current release evidence](docs/deployment-runbook.md#local-release-evidence)
 
 ### 11.2 Performance budget
 
 Production artifacts must remain within the enforced guardrails:
 
-| Artifact | Measured | Guardrail |
-|---|---:|---:|
-| Static output | 4,640 KiB | 6,144 KiB |
-| Server output | 34,432 KiB | 51,200 KiB |
-| JavaScript | 3,184,468 bytes | 4,000,000 bytes |
-| Application routes | 58 | 60 |
+| Artifact | Limit |
+|---|---:|
+| Static output | 6,144 KiB |
+| Server output | 51,200 KiB |
+| JavaScript | 4,000,000 bytes |
+| Application routes | 60 |
 
-Native Web Crypto and shared editor controls removed 434,605 bytes from the previous JavaScript bundle, a **12.0% reduction**. Because the route count is 58/60, future capabilities should extend an existing route where that keeps the information architecture clear; otherwise the route guardrail must be deliberately reviewed rather than silently exceeded. `scripts/check_performance_budgets.sh` supports `NEXT_DIST_DIR` so isolated validation builds do not collide with a running local development server.
+`make performance` measures the default demo build in `apps/web/.next`. [Budget implementation](scripts/check_performance_budgets.sh)
 
 ### 11.3 Security and compatibility gates
 
 - Explicit Creator Profile strong parameters and their request regression test are release requirements.
-- Segment text, JSON location, date, and tag rules are covered against Postgres and must remain free of request-controlled SQL identifiers.
-- Media keys are constrained to generated UUIDs and safe extensions. The remaining weak Brakeman `send_file` data-flow warning is documented and not hidden with a scanner suppression.
-- ESLint 10.6.0 is deferred because it fails in the React plugin supplied by the current Next.js lint configuration. ESLint 9.39.4 is the tested version.
-- Node 26 types are deferred while the runtime remains Node 24.18.0. `@types/node` 24.13.2 is the matching tested version.
-- `image_processing` 2.0.2 is deferred pending a dedicated major-version image-pipeline migration; 1.14.0 remains the tested version.
-- GitHub Actions remain SHA-pinned. Major action upgrades require a green Dependabot branch through CI and workflow validation.
+- Platform controls require an explicit platform operator. Public capture records expose structured settings. Signed tracking and local mail fixtures derive ownership from sent recipients.
+- Segment text, JSON location, date, and tag rules are covered against PostgreSQL and must remain free of request-controlled SQL identifiers.
+- Media keys are constrained to generated UUIDs and safe extensions. Brakeman permits two documented media path findings by fingerprint. New warnings fail the gate.
+- See the [README dependency compatibility decisions](README.md#dependency-compatibility-decisions) for the tested toolchain and the peer and deployment constraints.
 
 The public-content regression specifically covers:
 
@@ -1072,4 +1161,4 @@ The public-content regression specifically covers:
 - `e2e/demo.spec.ts`: `/sunday-dispatch`, `/p/sunday-dispatch`, and `/forms/demo-form-activation` render successfully, and the public form completes its fake submission flow.
 - The demo browser suite restricts requests to its configured origin so unintended external communication fails the test.
 
-For a deployed preview, run `make smoke-public URL=https://deployment.example` followed by the demo E2E suite with `E2E_BASE_URL` set to that deployment. Deployment remains a later release gate; all behavior above must first pass locally.
+The hosted gate checks the protected preview and promoted public alias against the exact candidate SHA and poster. [Deployment runbook](docs/deployment-runbook.md#local-release-proof)

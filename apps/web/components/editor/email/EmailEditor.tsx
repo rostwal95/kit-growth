@@ -63,6 +63,8 @@ export default function EmailEditor({
       attributes: {
         class: editorClassName,
         style: contentStyle ?? "",
+        "aria-label": "Email body",
+        "aria-multiline": "true",
       },
     },
     onUpdate: ({ editor }) => {

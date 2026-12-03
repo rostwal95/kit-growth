@@ -35,9 +35,10 @@ const scaleCount = (value: number, factor: number) =>
 
 export const buildDemoCommandCenter = (
   state: DemoState,
-  scenarioKey: GrowthScenarioKey,
+  requestedScenario: GrowthScenarioKey | undefined,
   range: GrowthRange,
 ): GrowthCommandCenterData => {
+  const scenarioKey = requestedScenario ?? state.scenario;
   const scenario = structuredClone(scenarios[scenarioKey]);
   const factor = RANGE_FACTORS[range];
   scenario.overview.eligible_workspaces = scaleCount(

@@ -10,6 +10,9 @@ export default function IntegrationsPage() {
       <PageHeader title="Integrations" />
 
       <SettingsShell>
+        <p className="text-sm text-text-muted">
+          Integration connections use fixture data and require no credentials.
+        </p>
         <IntegrationsGrid />
         <Separator />
         <WebhookEndpointsTable />
